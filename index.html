@@ -124,4 +124,24 @@ const box=document.createElement('section');box.id='trafficInfo';box.style.cssTe
 box.innerHTML='<b>高速道路の通行止め情報</b><p>リアルタイム情報は未連携です。出発前に公式情報を確認してください。</p><a href="https://www.drivetraffic.jp/" target="_blank" rel="noopener">NEXCO ドラとら（交通情報）</a>　<a href="https://www.jartic.or.jp/" target="_blank" rel="noopener">JARTIC</a>';
 $('routeSection').append(box);
 })();
-</script></html>
+</script>
+<script>
+(function(){
+ const originalError = console.error;
+ console.error = function(...args){
+  originalError.apply(console,args);
+  const msg = args.map(String).join(' ');
+  if(/Google Maps|Maps JavaScript API|MapError/i.test(msg)){
+   let box = document.getElementById('googleErrorDetail');
+   if(!box){
+    box = document.createElement('div');
+    box.id = 'googleErrorDetail';
+    box.style.cssText = 'background:#fff0f0;color:#b00020;padding:12px;margin:10px;border:2px solid red;overflow-wrap:anywhere';
+    document.getElementById('mapframe').before(box);
+   }
+   box.textContent = 'Google Maps診断結果：' + msg;
+  }
+ };
+})();
+</script>
+</html>
