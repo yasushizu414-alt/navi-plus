@@ -30,3 +30,12 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify public page
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 8 --retry-all-errors --retry-delay 10 --max-time 30 "$PAGE_URL" -o /tmp/lroute.html
+          grep -F 'L-route' /tmp/lroute.html
+          cmp public/index.html /tmp/lroute.html
+          echo "Public page matches deployed source"
