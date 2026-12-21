@@ -52,6 +52,8 @@ jobs:
           assert t["legs"][0]["shape"]
           assert t["summary"]["time"]>=0
           side=t["locations"][1].get("side_of_street")
+          print("Destination location:",json.dumps(t["locations"][1],ensure_ascii=False))
+          print("Final maneuver:",json.dumps(t["legs"][0]["maneuvers"][-1],ensure_ascii=False))
           print("Destination side:",side)
           print("Route length:",t["summary"]["length"])
           assert side in ("left","right"), "Destination side unavailable"
