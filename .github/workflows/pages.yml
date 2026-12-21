@@ -68,8 +68,11 @@ jobs:
           center=(43.069295,141.350973)
           cases=[("original",43.0685,141.3508),("near endpoint east",center[0],center[1]+0.00015),("near endpoint west",center[0],center[1]-0.00015),("near endpoint north",center[0]+0.00015,center[1]),("near endpoint south",center[0]-0.00015,center[1])]
           passed=0
+          rejected=0
+          cases += [("reverse origin east",center[0],center[1]+0.00015),("reverse origin west",center[0],center[1]-0.00015)]
           for name,lat,lon in cases:
-              req={"locations":[{"lat":origin[0],"lon":origin[1],"type":"break"},{"lat":lat,"lon":lon,"type":"break","preferred_side":"same","street_side_tolerance":5,"street_side_max_distance":80}],"costing":"auto","units":"kilometers","language":"ja-JP"}
+              start=(43.0780,141.3500) if name.startswith("reverse") else origin
+              req={"locations":[{"lat":start[0],"lon":start[1],"type":"break"},{"lat":lat,"lon":lon,"type":"break","preferred_side":"same","street_side_tolerance":5,"street_side_max_distance":80}],"costing":"auto","units":"kilometers","language":"ja-JP"}
               try:
                   url="https://valhalla1.openstreetmap.de/route?json="+urllib.parse.quote(json.dumps(req))
                   with urllib.request.urlopen(url,timeout=30) as response:
@@ -89,10 +92,14 @@ jobs:
                   maneuver=t["legs"][0]["maneuvers"][-1]
                   ok=side=="left" and cross>5 and distance<80
                   passed+=int(ok)
+                  rejected+=int(side=="right" and not ok)
+                  if ok:
+                      print("ACCEPTED",name,"approach bearing",round(math.degrees(math.atan2(dx,dy))%360,1),"departure target bearing",round(math.degrees(math.atan2(dx,dy))%360,1),flush=True)
                   print("CASE",name,"side",side,"maneuver",maneuver["type"],"cross",round(cross,2),"distance",round(distance,2),"strict_pass",ok,flush=True)
               except Exception as e:
                   print("CASE",name,"ERROR",str(e),flush=True)
               time.sleep(2)
           print("STRICT PASSES",passed,"/",len(cases))
           assert passed>0,"No strict left arrival verified"
+          assert rejected>0,"Right-side rejection not exercised"
           PY
