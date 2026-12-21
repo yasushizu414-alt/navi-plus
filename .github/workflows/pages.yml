@@ -39,3 +39,20 @@ jobs:
           grep -F 'L-route' /tmp/lroute.html
           cmp public/index.html /tmp/lroute.html
           echo "Public page matches deployed source"
+      - name: Test live routing API
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.parse
+          req = {"locations":[{"lat":43.0600,"lon":141.3500,"type":"break"},{"lat":43.0685,"lon":141.3508,"type":"break","preferred_side":"same","street_side_tolerance":5,"street_side_max_distance":80}],"costing":"auto","units":"kilometers","language":"ja-JP"}
+          url = "https://valhalla1.openstreetmap.de/route?json="+urllib.parse.quote(json.dumps(req))
+          with urllib.request.urlopen(url, timeout=30) as response:
+              data=json.load(response)
+          t=data["trip"]
+          assert t["status"]==0
+          assert t["legs"][0]["shape"]
+          assert t["summary"]["time"]>=0
+          side=t["locations"][1].get("side_of_street")
+          print("Destination side:",side)
+          print("Route length:",t["summary"]["length"])
+          assert side in ("left","right"), "Destination side unavailable"
+          PY
