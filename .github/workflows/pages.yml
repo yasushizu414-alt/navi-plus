@@ -118,6 +118,27 @@ jobs:
                   print("DEPARTURE", "target",round(bearing,1),"actual",round(actual,1),"delta",round(delta,1),"gap",round(gap,1),"candidate_pass",delta<=30 and gap<=10,flush=True)
               except Exception as e:
                   print("DEPARTURE ERROR",str(e),flush=True)
+          for end,dx,dy,lat,lon in accepted[:1]:
+              bearing=math.degrees(math.atan2(dx,dy))%360
+              scale=111000*math.cos(math.radians(end[0]))
+              norm=math.hypot(dx,dy)
+              for meters in (15,30,50):
+                  via=(end[0]+meters*dy/norm/111000,end[1]+meters*dx/norm/scale)
+                  req={"locations":[{"lat":end[0],"lon":end[1],"type":"break","heading":round(bearing),"heading_tolerance":30,"radius":10},{"lat":via[0],"lon":via[1],"type":"through","radius":10},{"lat":43.0600,"lon":141.3500,"type":"break"}],"costing":"auto","units":"kilometers"}
+                  try:
+                      url="https://valhalla1.openstreetmap.de/route?json="+urllib.parse.quote(json.dumps(req))
+                      with urllib.request.urlopen(url,timeout=30) as response:
+                          trip=json.load(response)["trip"]
+                      points=decode(trip["legs"][0]["shape"])
+                      a=points[0]
+                      b=next(p for p in points[1:] if math.hypot((p[0]-a[0])*111000,(p[1]-a[1])*scale)>3)
+                      actual=math.degrees(math.atan2((b[1]-a[1])*scale,(b[0]-a[0])*111000))%360
+                      delta=abs((actual-bearing+180)%360-180)
+                      gap=math.hypot((a[0]-end[0])*111000,(a[1]-end[1])*scale)
+                      print("VIA TEST",meters,"heading",round(actual,1),"delta",round(delta,1),"gap",round(gap,1),"candidate_pass",delta<=30 and gap<=10,flush=True)
+                  except Exception as e:
+                      print("VIA TEST",meters,"ERROR",str(e),flush=True)
+                  time.sleep(2)
           print("STRICT PASSES",passed,"/",len(cases))
           assert passed>0,"No strict left arrival verified"
           assert rejected>0,"Right-side rejection not exercised"
