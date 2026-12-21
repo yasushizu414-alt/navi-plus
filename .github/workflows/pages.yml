@@ -90,6 +90,11 @@ jobs:
           cross=(dx*py-dy*px)/math.hypot(dx,dy)
           print("Independent signed lateral distance:",cross,"meters")
           print("Endpoint distance:",math.hypot(px,py),"meters")
+          print("Decoded route endpoint:",end)
+          print("Previous route point:",prev)
+          print("Requested destination:",dest)
+          print("Final maneuver type:",t["legs"][0]["maneuvers"][-1]["type"])
+          print("Final shape index:",t["legs"][0]["maneuvers"][-1]["end_shape_index"],"Decoded points:",len(shape))
           print("Geometric left candidate:",cross>5 and math.hypot(px,py)<80)
           assert side=="left" and cross>5 and math.hypot(px,py)<80, "Strict left arrival not verified"
           PY
