@@ -59,5 +59,37 @@ jobs:
           print("Final maneuver:",json.dumps(t["legs"][0]["maneuvers"][-1],ensure_ascii=False))
           print("Destination side:",side)
           print("Route length:",t["summary"]["length"])
-          assert side in ("left","right"), "Destination side unavailable"
+          def decode(s):
+              i=a=b=0
+              out=[]
+              def read():
+                  nonlocal i
+                  v=k=0
+                  while True:
+                      c=ord(s[i])-63
+                      i+=1
+                      v|=(c&31)<<k
+                      k+=5
+                      if c<32: return ~(v>>1) if v&1 else v>>1
+              while i<len(s):
+                  a+=read()
+                  b+=read()
+                  out.append((a/1e6,b/1e6))
+              return out
+          import math
+          shape=decode(t["legs"][0]["shape"])
+          end=shape[-1]
+          scale=111000*math.cos(math.radians(end[0]))
+          prev=next((p for p in reversed(shape[:-1]) if math.hypot((p[0]-end[0])*111000,(p[1]-end[1])*scale)>3),None)
+          assert prev is not None
+          dx=(end[1]-prev[1])*scale
+          dy=(end[0]-prev[0])*111000
+          dest=req["locations"][1]
+          px=(dest["lon"]-end[1])*scale
+          py=(dest["lat"]-end[0])*111000
+          cross=(dx*py-dy*px)/math.hypot(dx,dy)
+          print("Independent signed lateral distance:",cross,"meters")
+          print("Endpoint distance:",math.hypot(px,py),"meters")
+          print("Geometric left candidate:",cross>5 and math.hypot(px,py)<80)
+          assert side=="left" and cross>5 and math.hypot(px,py)<80, "Strict left arrival not verified"
           PY
