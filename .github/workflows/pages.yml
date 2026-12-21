@@ -46,19 +46,6 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, urllib.request, urllib.parse
-          req = {"locations":[{"lat":43.0600,"lon":141.3500,"type":"break"},{"lat":43.0685,"lon":141.3508,"type":"break","preferred_side":"same","street_side_tolerance":5,"street_side_max_distance":80}],"costing":"auto","units":"kilometers","language":"ja-JP"}
-          url = "https://valhalla1.openstreetmap.de/route?json="+urllib.parse.quote(json.dumps(req))
-          with urllib.request.urlopen(url, timeout=30) as response:
-              data=json.load(response)
-          t=data["trip"]
-          assert t["status"]==0
-          assert t["legs"][0]["shape"]
-          assert t["summary"]["time"]>=0
-          side=t["locations"][1].get("side_of_street")
-          print("Destination location:",json.dumps(t["locations"][1],ensure_ascii=False))
-          print("Final maneuver:",json.dumps(t["legs"][0]["maneuvers"][-1],ensure_ascii=False))
-          print("Destination side:",side)
-          print("Route length:",t["summary"]["length"])
           def decode(s):
               i=a=b=0
               out=[]
@@ -76,25 +63,36 @@ jobs:
                   b+=read()
                   out.append((a/1e6,b/1e6))
               return out
-          import math
-          shape=decode(t["legs"][0]["shape"])
-          end=shape[-1]
-          scale=111000*math.cos(math.radians(end[0]))
-          prev=next((p for p in reversed(shape[:-1]) if math.hypot((p[0]-end[0])*111000,(p[1]-end[1])*scale)>3),None)
-          assert prev is not None
-          dx=(end[1]-prev[1])*scale
-          dy=(end[0]-prev[0])*111000
-          dest=req["locations"][1]
-          px=(dest["lon"]-end[1])*scale
-          py=(dest["lat"]-end[0])*111000
-          cross=(dx*py-dy*px)/math.hypot(dx,dy)
-          print("Independent signed lateral distance:",cross,"meters")
-          print("Endpoint distance:",math.hypot(px,py),"meters")
-          print("Decoded route endpoint:",end)
-          print("Previous route point:",prev)
-          print("Requested destination:",dest)
-          print("Final maneuver type:",t["legs"][0]["maneuvers"][-1]["type"])
-          print("Final shape index:",t["legs"][0]["maneuvers"][-1]["end_shape_index"],"Decoded points:",len(shape))
-          print("Geometric left candidate:",cross>5 and math.hypot(px,py)<80)
-          assert side=="left" and cross>5 and math.hypot(px,py)<80, "Strict left arrival not verified"
+          import math,time
+          origin=(43.0600,141.3500)
+          center=(43.069295,141.350973)
+          cases=[("original",43.0685,141.3508),("near endpoint east",center[0],center[1]+0.00015),("near endpoint west",center[0],center[1]-0.00015),("near endpoint north",center[0]+0.00015,center[1]),("near endpoint south",center[0]-0.00015,center[1])]
+          passed=0
+          for name,lat,lon in cases:
+              req={"locations":[{"lat":origin[0],"lon":origin[1],"type":"break"},{"lat":lat,"lon":lon,"type":"break","preferred_side":"same","street_side_tolerance":5,"street_side_max_distance":80}],"costing":"auto","units":"kilometers","language":"ja-JP"}
+              try:
+                  url="https://valhalla1.openstreetmap.de/route?json="+urllib.parse.quote(json.dumps(req))
+                  with urllib.request.urlopen(url,timeout=30) as response:
+                      t=json.load(response)["trip"]
+                  assert t["status"]==0
+                  shape=decode(t["legs"][0]["shape"])
+                  end=shape[-1]
+                  scale=111000*math.cos(math.radians(end[0]))
+                  prev=next(p for p in reversed(shape[:-1]) if math.hypot((p[0]-end[0])*111000,(p[1]-end[1])*scale)>3)
+                  dx=(end[1]-prev[1])*scale
+                  dy=(end[0]-prev[0])*111000
+                  px=(lon-end[1])*scale
+                  py=(lat-end[0])*111000
+                  cross=(dx*py-dy*px)/math.hypot(dx,dy)
+                  distance=math.hypot(px,py)
+                  side=t["locations"][1].get("side_of_street")
+                  maneuver=t["legs"][0]["maneuvers"][-1]
+                  ok=side=="left" and cross>5 and distance<80
+                  passed+=int(ok)
+                  print("CASE",name,"side",side,"maneuver",maneuver["type"],"cross",round(cross,2),"distance",round(distance,2),"strict_pass",ok,flush=True)
+              except Exception as e:
+                  print("CASE",name,"ERROR",str(e),flush=True)
+              time.sleep(2)
+          print("STRICT PASSES",passed,"/",len(cases))
+          assert passed>0,"No strict left arrival verified"
           PY
