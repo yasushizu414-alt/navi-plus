@@ -39,6 +39,9 @@ jobs:
           grep -F 'L-route' /tmp/lroute.html
           cmp public/index.html /tmp/lroute.html
           echo "Public page matches deployed source"
+  routing-test:
+    runs-on: ubuntu-latest
+    steps:
       - name: Test live routing API
         run: |
           python3 - <<'PY'
