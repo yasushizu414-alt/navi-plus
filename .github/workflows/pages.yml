@@ -39,6 +39,26 @@ jobs:
           grep -F 'L-route' /tmp/lroute.html
           cmp public/index.html /tmp/lroute.html
           echo "Public page matches deployed source"
+  app-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check application JavaScript and arrival conditions
+        run: |
+          python3 - <<'PY'
+          import re
+          s=open('index.html').read()
+          js=re.findall(r'<script>(.*?)</script>',s,re.S)[0]
+          open('/tmp/app.js','w').write(js)
+          fn=re.search(r'function arrivalReady\([^)]*\)\{[^}]*\}',js).group()
+          open('/tmp/arrival.js','w').write(fn+"""
+          const assert=require('node:assert/strict');
+          for(const [a,d,n,expected] of [[10,10,10,true],[20,25,25,true],[21,10,10,false],[10,26,10,false],[10,10,26,false],[NaN,10,10,false],[35,0,0,false]])assert.equal(arrivalReady(a,d,n),expected);
+          console.log('7 arrival condition tests passed');
+          """)
+          PY
+          node --check /tmp/app.js
+          node /tmp/arrival.js
   routing-test:
     runs-on: ubuntu-latest
     steps:
