@@ -1,4 +1,4 @@
-name: Deploy L-route
+name: Deploy Navi plus
 on:
   push:
     branches: [main]
@@ -27,16 +27,23 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public
+          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Verify public page
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
           set -eu
-          curl --retry 3 --retry-delay 2 --fail --silent --show-error --location --retry 8 --retry-all-errors --retry-delay 10 --max-time 30 "$PAGE_URL" -o /tmp/lroute.html
-          grep -F '<title>Navi＋</title>' /tmp/lroute.html >/dev/null
+          for i in $(seq 1 12); do
+            if curl --fail --silent --show-error --location --max-time 30 "$PAGE_URL?verify=${GITHUB_RUN_ID}-$i" -o /tmp/lroute.html && cmp -s public/index.html /tmp/lroute.html; then
+              break
+            fi
+            sleep 10
+          done
           cmp public/index.html /tmp/lroute.html
           echo "Public page matches deployed source"
   app-test:
