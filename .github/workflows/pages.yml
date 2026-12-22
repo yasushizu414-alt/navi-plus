@@ -35,7 +35,7 @@ jobs:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
           set -eu
-          curl --fail --silent --show-error --location --retry 8 --retry-all-errors --retry-delay 10 --max-time 30 "$PAGE_URL" -o /tmp/lroute.html
+          curl --retry 3 --retry-delay 2 --fail --silent --show-error --location --retry 8 --retry-all-errors --retry-delay 10 --max-time 30 "$PAGE_URL" -o /tmp/lroute.html
           grep -F 'L-route' /tmp/lroute.html
           cmp public/index.html /tmp/lroute.html
           echo "Public page matches deployed source"
@@ -59,7 +59,7 @@ jobs:
           PY
           node --check /tmp/app.js
           node /tmp/arrival.js
-          curl --fail --silent --show-error --max-time 30 https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate.js -o /tmp/leaflet-rotate.js
+          curl --retry 3 --retry-delay 2 --fail --silent --show-error --max-time 30 https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js -o /tmp/leaflet-rotate.js
           node --check /tmp/leaflet-rotate.js
       - name: Browser integration tests
         run: |
