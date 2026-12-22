@@ -73,7 +73,15 @@ jobs:
             const browser=await chromium.launch({headless:true});
             try{
               const context=await browser.newContext({geolocation:{latitude:43.06,longitude:141.35,accuracy:5},permissions:['geolocation']});
-              const page=await context.newPage();
+              await context.addInitScript(()=>{
+              let cb=null;
+              const pos=(lat,lon)=>({coords:{latitude:lat,longitude:lon,accuracy:5,heading:0,speed:3},timestamp:Date.now()});
+              navigator.geolocation.watchPosition=(success)=>{cb=success;return 1};
+              navigator.geolocation.clearWatch=()=>{cb=null};
+              navigator.geolocation.getCurrentPosition=(success)=>success(pos(43.07,141.35015));
+              window.testGps=(lat,lon)=>{if(!cb)throw Error('GPS watch not active');cb(pos(lat,lon))};
+            });
+            const page=await context.newPage();
               const errors=[];page.on('pageerror',e=>errors.push(e.message));
               await page.route('https://tile.openstreetmap.org/**',r=>r.abort());
               let requests=[];
@@ -92,10 +100,10 @@ jobs:
               assert.equal(requests.length,2);assert.equal(requests[0].costing_options.auto.use_highways,0);
               assert.match(await page.locator('#status').innerText(),/左側判定通過/);
               await page.locator('#voice').click();
-              await context.setGeolocation({latitude:43.07,longitude:141.35015,accuracy:5});
+              await page.evaluate(()=>window.testGps(43.07,141.35015));
               await page.waitForTimeout(500);
-              await context.setGeolocation({latitude:43.070001,longitude:141.35015,accuracy:5});
-              await page.waitForFunction(()=>!document.querySelector('#next').hidden,{},{timeout:15000});
+              await page.evaluate(()=>window.testGps(43.070001,141.35015));
+              console.log('Arrival status:',await page.locator('#status').innerText(),'errors:',errors); await page.waitForFunction(()=>!document.querySelector('#next').hidden,{},{timeout:15000});
               assert.match(await page.locator('#history').innerText(),/Test A/);
               await page.locator('#next').click();
               await page.waitForFunction(()=>document.querySelector('#queue').children.length===1&&!document.querySelector('#voice').disabled,{},{timeout:30000});
