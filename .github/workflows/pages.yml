@@ -36,7 +36,7 @@ jobs:
         run: |
           set -eu
           curl --retry 3 --retry-delay 2 --fail --silent --show-error --location --retry 8 --retry-all-errors --retry-delay 10 --max-time 30 "$PAGE_URL" -o /tmp/lroute.html
-          grep -F 'L-route' /tmp/lroute.html
+          grep -F '<title>Navi＋</title>' /tmp/lroute.html >/dev/null
           cmp public/index.html /tmp/lroute.html
           echo "Public page matches deployed source"
   app-test:
