@@ -61,6 +61,51 @@ jobs:
           node /tmp/arrival.js
           curl --fail --silent --show-error --max-time 30 https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate.js -o /tmp/leaflet-rotate.js
           node --check /tmp/leaflet-rotate.js
+      - name: Browser integration tests
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8765 >/tmp/http.log 2>&1 &
+          node <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try{
+              const context=await browser.newContext({geolocation:{latitude:43.06,longitude:141.35,accuracy:5},permissions:['geolocation']});
+              const page=await context.newPage();
+              const errors=[];page.on('pageerror',e=>errors.push(e.message));
+              await page.route('https://tile.openstreetmap.org/**',r=>r.abort());
+              let requests=[];
+              function encode(points){let out='',prev=[0,0];for(const p of points)for(let i=0;i<2;i++){let n=Math.round(p[i]*1e6),d=n-prev[i];prev[i]=n;let v=d<0?~(d<<1):d<<1;while(v>=32){out+=String.fromCharCode((32|(v&31))+63);v>>=5}out+=String.fromCharCode(v+63)}return out}
+              await page.route('https://valhalla1.openstreetmap.de/**',async r=>{let req=JSON.parse(new URL(r.request().url()).searchParams.get('json'));requests.push(req);let b=req.locations[1];await r.fulfill({json:{trip:{status:0,locations:[{}, {side_of_street:'left'}],summary:{time:60,length:1},legs:[{shape:encode([[b.lat-.001,b.lon+.00015],[b.lat,b.lon+.00015]]),maneuvers:[{instruction:'直進',begin_shape_index:0},{instruction:'到着',begin_shape_index:1}]}]}}})});
+              await page.goto('http://localhost:8765');
+              await page.locator('#name').fill('Test A');await page.locator('#coord').fill('43.07,141.35');await page.locator('#add').click();
+              await page.locator('#file').setInputFiles({name:'test.csv',mimeType:'text/csv',buffer:Buffer.from('name,latitude,longitude\nTest B,43.08,141.35')});
+              await page.waitForFunction(()=>document.querySelector('#places').textContent.includes('Test B'));
+              await page.reload();assert.equal(await page.locator('#places button').count(),8);
+              await page.locator('#places button').filter({hasText:'巡回追加'}).first().click();
+              await page.locator('#places button').filter({hasText:'巡回追加'}).first().click();
+              await page.locator('#origin').fill('43.06,141.35');
+              await page.locator('#avoid').check();await page.locator('#calc').click();
+              await page.waitForFunction(()=>!document.querySelector('#voice').disabled,{},{timeout:30000});
+              assert.equal(requests.length,2);assert.equal(requests[0].costing_options.auto.use_highways,0);
+              assert.match(await page.locator('#status').innerText(),/左側判定通過/);
+              await page.locator('#voice').click();
+              await context.setGeolocation({latitude:43.07,longitude:141.35015,accuracy:5});
+              await page.waitForTimeout(500);
+              await context.setGeolocation({latitude:43.070001,longitude:141.35015,accuracy:5});
+              await page.waitForFunction(()=>!document.querySelector('#next').hidden,{},{timeout:15000});
+              assert.match(await page.locator('#history').innerText(),/Test A/);
+              await page.locator('#next').click();
+              await page.waitForFunction(()=>document.querySelector('#queue').children.length===1&&!document.querySelector('#voice').disabled,{},{timeout:30000});
+              assert.equal(requests.length,3);
+              await page.locator('#stop').click();
+              assert.deepEqual(errors,[]);
+              console.log('Browser integration passed: registration, CSV, persistence, routing, highway, arrival, history, next, stop');
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
   routing-test:
     runs-on: ubuntu-latest
     steps:
