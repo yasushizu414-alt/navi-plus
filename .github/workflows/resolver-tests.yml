@@ -12,3 +12,7 @@ jobs:
           node-version: '22'
       - run: node --test resolver/worker.test.mjs
       - run: node -e "const s=require('fs').readFileSync('index.html','utf8').split('<script>')[1].split('</script>')[0]; new (require('vm').Script)(s)"
+
+      - run: npm install --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - run: node resolver/browser.test.cjs
