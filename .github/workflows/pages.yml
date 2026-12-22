@@ -59,6 +59,8 @@ jobs:
           PY
           node --check /tmp/app.js
           node /tmp/arrival.js
+          curl --fail --silent --show-error --max-time 30 https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate.js -o /tmp/leaflet-rotate.js
+          node --check /tmp/leaflet-rotate.js
   routing-test:
     runs-on: ubuntu-latest
     steps:
