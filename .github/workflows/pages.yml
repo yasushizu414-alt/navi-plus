@@ -108,8 +108,19 @@ jobs:
               await page.locator('#next').click();
               await page.waitForFunction(()=>document.querySelector('#queue').children.length===1&&!document.querySelector('#voice').disabled,{},{timeout:30000});
               assert.equal(requests.length,3);
+              await page.evaluate(()=>window.testGps(43.075,141.36));
+              await page.evaluate(()=>window.testGps(43.075001,141.36));
+              await page.evaluate(()=>window.testGps(43.075002,141.36));
+              await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('再検索しました'),{},{timeout:30000});
+              assert.equal(requests.length,4);
               await page.locator('#stop').click();
+              await page.locator('#places button').filter({hasText:'巡回追加'}).first().click();
+              await page.locator('#opt').click();
+              await page.waitForFunction(()=>!document.querySelector('#voice').disabled,{},{timeout:30000});
+              assert.equal(requests.length,8);
+              assert.equal(await page.locator('#queue li').count(),2);
               assert.deepEqual(errors,[]);
+              console.log('Rerouting and optimization passed');
               console.log('Browser integration passed: registration, CSV, persistence, routing, highway, arrival, history, next, stop');
             }finally{await browser.close()}
           })().catch(e=>{console.error(e);process.exit(1)});
