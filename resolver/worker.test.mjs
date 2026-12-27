@@ -13,3 +13,8 @@ test('redirect loop',async()=>assert.rejects(resolve('https://maps.app.goo.gl/te
 
 test('longitude-first pin',()=>assert.deepEqual(coords('https://www.google.com/maps/data=!2d141.35!3d43.06'),[43.06,141.35]));
 test('malformed encoding',()=>assert.equal(coords('https://www.google.com/maps?q=%ZZ'),null));
+
+import worker from './worker.mjs';
+test('HTTP API success and CORS',async()=>{const r=await worker.fetch(new Request('https://resolver.example/?url='+encodeURIComponent(full)));assert.equal(r.status,200);assert.equal(r.headers.get('access-control-allow-origin'),'https://yasushizu414-alt.github.io');assert.deepEqual(await r.json(),{coordinates:[43.06,141.35]})});
+test('HTTP API rejects invalid host',async()=>{const r=await worker.fetch(new Request('https://resolver.example/?url=https://example.com/'));assert.equal(r.status,422)});
+test('HTTP API rejects POST',async()=>{const r=await worker.fetch(new Request('https://resolver.example/',{method:'POST'}));assert.equal(r.status,405)});
