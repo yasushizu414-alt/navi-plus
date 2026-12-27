@@ -10,3 +10,6 @@ test('redirect simulation',async()=>assert.deepEqual(await resolve('https://maps
 test('reject foreign redirect',async()=>assert.rejects(resolve('https://maps.app.goo.gl/test',async()=>new Response(null,{status:302,headers:{location:'https://example.com/'}}))));
 test('reject credentials',()=>assert.equal(allowed(new URL('https://user@www.google.com/')),false));
 test('redirect loop',async()=>assert.rejects(resolve('https://maps.app.goo.gl/test',async()=>new Response(null,{status:302,headers:{location:'https://maps.app.goo.gl/test'}}))));
+
+test('longitude-first pin',()=>assert.deepEqual(coords('https://www.google.com/maps/data=!2d141.35!3d43.06'),[43.06,141.35]));
+test('malformed encoding',()=>assert.equal(coords('https://www.google.com/maps?q=%ZZ'),null));
