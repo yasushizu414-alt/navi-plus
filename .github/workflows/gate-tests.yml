@@ -1,0 +1,15 @@
+name: Gate geometry tests
+on:
+  push:
+    branches: [dev/left-gate-validation]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test dev/gate.test.mjs
