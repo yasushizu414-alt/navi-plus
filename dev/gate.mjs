@@ -1,0 +1,15 @@
+// Geometry only: never infer legal access from geometry alone.
+export function gateTurn(roadBefore,roadAfter,gate){
+ const valid=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=90&&Math.abs(p[1])<=180;
+ if(![roadBefore,roadAfter,gate].every(valid))return 'unknown';
+ const lat=(roadBefore[0]+roadAfter[0])/2, s=111000*Math.cos(lat*Math.PI/180);
+ const x=(roadAfter[1]-roadBefore[1])*s,y=(roadAfter[0]-roadBefore[0])*111000;
+ const gx=(gate[1]-roadBefore[1])*s,gy=(gate[0]-roadBefore[0])*111000;
+ const len=Math.hypot(x,y);if(len<5)return 'unknown';
+ const along=(gx*x+gy*y)/len, side=(x*gy-y*gx)/len;
+ if(along<0||along>len||Math.abs(side)<3||Math.abs(side)>30)return 'unknown';
+ return side>0?'left':'right';
+}
+export function validateGate(inbound,outbound,gate){
+ return gateTurn(...inbound,gate)==='left'&&gateTurn(...outbound,gate)==='left';
+}
