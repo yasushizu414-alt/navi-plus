@@ -11,5 +11,6 @@ export function gateTurn(roadBefore,roadAfter,gate){
  return side>0?'left':'right';
 }
 export function validateGate(inbound,outbound,gate){
+ if(!Array.isArray(inbound)||inbound.length!==2||!Array.isArray(outbound)||outbound.length!==2)return false;
  return gateTurn(...inbound,gate)==='left'&&gateTurn(...outbound,gate)==='left';
 }
