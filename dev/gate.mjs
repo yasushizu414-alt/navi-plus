@@ -14,3 +14,15 @@ export function validateGate(inbound,outbound,gate){
  if(!Array.isArray(inbound)||inbound.length!==2||!Array.isArray(outbound)||outbound.length!==2)return false;
  return gateTurn(...inbound,gate)==='left'&&gateTurn(...outbound,gate)==='left';
 }
+
+// Rank only candidates with independently verified legal access.
+export function selectGateRoute(candidates,gate,metric='duration'){
+ if(!Array.isArray(candidates)||!['duration','distance'].includes(metric))return null;
+ let best=null;
+ for(const c of candidates){
+  if(!c||c.accessVerified!==true||!Number.isFinite(c[metric])||c[metric]<0)continue;
+  if(!validateGate(c.inbound,c.outbound,gate))continue;
+  if(best===null||c[metric]<best[metric])best=c;
+ }
+ return best;
+}
