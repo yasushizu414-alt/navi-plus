@@ -6,7 +6,7 @@ test('explicit pin',()=>assert.deepEqual(coords(full),[43.06,141.35]));
 test('encoded query',()=>assert.deepEqual(coords('https://www.google.com/maps?query=43.06%2C141.35'),[43.06,141.35]));
 test('invalid latitude',()=>assert.equal(coords('https://www.google.com/maps?q=91,141'),null));
 test('viewport is not pin',()=>assert.equal(coords('https://www.google.com/maps/@43.06,141.35,15z'),null));
-test('redirect simulation',async()=>assert.deepEqual(await resolve('https://maps.app.goo.gl/test',async()=>new Response(null,{status:302,headers:{location:full}})),[43.06,141.35]));
+test('redirect simulation',async()=>assert.deepEqual(await resolve('https://maps.app.goo.gl/test',async()=>new Response(null,{status:302,headers:{location:full}})),{coordinates:[43.06,141.35],name:'test',address:''}));
 test('reject foreign redirect',async()=>assert.rejects(resolve('https://maps.app.goo.gl/test',async()=>new Response(null,{status:302,headers:{location:'https://example.com/'}}))));
 test('reject credentials',()=>assert.equal(allowed(new URL('https://user@www.google.com/')),false));
 test('redirect loop',async()=>assert.rejects(resolve('https://maps.app.goo.gl/test',async()=>new Response(null,{status:302,headers:{location:'https://maps.app.goo.gl/test'}}))));
@@ -15,6 +15,8 @@ test('longitude-first pin',()=>assert.deepEqual(coords('https://www.google.com/m
 test('malformed encoding',()=>assert.equal(coords('https://www.google.com/maps?q=%ZZ'),null));
 
 import worker from './worker.mjs';
-test('HTTP API success and CORS',async()=>{const r=await worker.fetch(new Request('https://resolver.example/?url='+encodeURIComponent(full)));assert.equal(r.status,200);assert.equal(r.headers.get('access-control-allow-origin'),'https://yasushizu414-alt.github.io');assert.deepEqual(await r.json(),{coordinates:[43.06,141.35]})});
+test('HTTP API success and CORS',async()=>{const r=await worker.fetch(new Request('https://resolver.example/?url='+encodeURIComponent(full)));assert.equal(r.status,200);assert.equal(r.headers.get('access-control-allow-origin'),'https://yasushizu414-alt.github.io');assert.deepEqual(await r.json(),{coordinates:[43.06,141.35],name:'test',address:''})});
 test('HTTP API rejects invalid host',async()=>{const r=await worker.fetch(new Request('https://resolver.example/?url=https://example.com/'));assert.equal(r.status,422)});
 test('HTTP API rejects POST',async()=>{const r=await worker.fetch(new Request('https://resolver.example/',{method:'POST'}));assert.equal(r.status,405)});
+
+test('Japanese company name through redirect',async()=>{const target='https://www.google.com/maps/place/'+encodeURIComponent('株式会社テスト')+'/data=!3d43.06!4d141.35';assert.deepEqual(await resolve('https://maps.app.goo.gl/test',async()=>new Response(null,{status:302,headers:{location:target}})),{coordinates:[43.06,141.35],name:'株式会社テスト',address:''})});
