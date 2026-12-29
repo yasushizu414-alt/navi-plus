@@ -23,7 +23,8 @@ jobs:
           enablement: true
       - run: |
           mkdir -p public
-          cp index.html manifest.webmanifest icon.svg sw.js public/
+          cp index.html location-save-ui.html manifest.webmanifest icon.svg sw.js public/
+          if [ -f resolver-config.json ]; then cp resolver-config.json public/; fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public
@@ -45,7 +46,14 @@ jobs:
             sleep 10
           done
           cmp public/index.html /tmp/lroute.html
-          echo "Public page matches deployed source"
+          for i in $(seq 1 12); do
+            if curl --fail --silent --show-error --location --max-time 30 "${PAGE_URL%/}/location-save-ui.html?verify=${GITHUB_RUN_ID}-$i" -o /tmp/location-save-ui.html && cmp -s public/location-save-ui.html /tmp/location-save-ui.html; then
+              break
+            fi
+            sleep 10
+          done
+          cmp public/location-save-ui.html /tmp/location-save-ui.html
+          echo "Both public app pages match deployed source"
   app-test:
     runs-on: ubuntu-latest
     steps:
@@ -95,13 +103,14 @@ jobs:
               function encode(points){let out='',prev=[0,0];for(const p of points)for(let i=0;i<2;i++){let n=Math.round(p[i]*1e6),d=n-prev[i];prev[i]=n;let v=d<0?~(d<<1):d<<1;while(v>=32){out+=String.fromCharCode((32|(v&31))+63);v>>=5}out+=String.fromCharCode(v+63)}return out}
               await page.route('https://valhalla1.openstreetmap.de/**',async r=>{let req=JSON.parse(new URL(r.request().url()).searchParams.get('json'));requests.push(req);let b=req.locations[1];await r.fulfill({json:{trip:{status:0,locations:[{}, {side_of_street:'left'}],summary:{time:60,length:1},legs:[{shape:encode([[b.lat-.001,b.lon+.00015],[b.lat,b.lon+.00015]]),maneuvers:[{instruction:'直進',begin_shape_index:0},{instruction:'到着',begin_shape_index:1}]}]}}})});
               await page.goto('http://localhost:8765');
-              await page.locator('#name').fill('Test A');await page.locator('#coord').fill('43.07,141.35');await page.locator('#add').click();
-              await page.locator('#file').setInputFiles({name:'test.csv',mimeType:'text/csv',buffer:Buffer.from('name,latitude,longitude\nTest B,43.08,141.35')});
+              await page.locator('#mapSaveAction').click();await page.locator('#name').fill('Test A');await page.locator('#coord').fill('43.07,141.35');await page.locator('#add').click();
+              await page.locator('#openData').click();await page.locator('#file').setInputFiles({name:'test.csv',mimeType:'text/csv',buffer:Buffer.from('name,latitude,longitude\nTest B,43.08,141.35')});
               await page.waitForFunction(()=>document.querySelector('#places').textContent.includes('Test B'));
-              await page.reload();assert.equal(await page.locator('#places button').count(),8);
-              await page.locator('#places button').filter({hasText:'巡回追加'}).first().click();
-              await page.locator('#places button').filter({hasText:'巡回追加'}).first().click();
-              await page.locator('#origin').fill('43.06,141.35');
+              await page.reload();await page.locator('#sortOpen').click();assert.equal(await page.locator('#places button').count(),8);
+              await page.locator('#places > div').filter({hasText:'Test A'}).getByRole('button',{name:'巡回追加'}).click();
+              await page.locator('#places > div').filter({hasText:'Test B'}).getByRole('button',{name:'巡回追加'}).click();
+              await page.locator('#mapView').click();await page.locator('#pinEntry').click();
+              await page.locator('#origin').fill('43.06,141.35');await page.locator('#mapNavAction').click();
               await page.locator('#avoid').check();await page.locator('#calc').click();
               await page.waitForFunction(()=>!document.querySelector('#voice').disabled,{},{timeout:30000});
               assert.equal(requests.length,2);assert.equal(requests[0].costing_options.auto.use_highways,0);
@@ -111,7 +120,7 @@ jobs:
               await page.waitForTimeout(500);
               await page.evaluate(()=>window.testGps(43.070001,141.35015));
               console.log('Arrival status:',await page.locator('#status').innerText(),'errors:',errors); await page.waitForFunction(()=>!document.querySelector('#next').hidden,{},{timeout:15000});
-              assert.match(await page.locator('#history').innerText(),/Test A/);
+              assert.match(await page.locator('#history').textContent(),/Test A/);
               await page.locator('#next').click();
               await page.waitForFunction(()=>document.querySelector('#queue').children.length===1&&!document.querySelector('#voice').disabled,{},{timeout:30000});
               assert.equal(requests.length,3);
@@ -120,8 +129,8 @@ jobs:
               await page.evaluate(()=>window.testGps(43.075002,141.36));
               await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('再検索しました'),{},{timeout:30000});
               assert.equal(requests.length,4);
-              await page.locator('#stop').click();
-              await page.locator('#places button').filter({hasText:'巡回追加'}).first().click();
+              await page.locator('#stop').click();await page.locator('[data-tab=places]').click();
+              await page.locator('#places button').filter({hasText:'巡回追加'}).first().click();await page.locator('[data-tab=nav]').click();
               await page.locator('#opt').click();
               await page.waitForFunction(()=>!document.querySelector('#voice').disabled,{},{timeout:30000});
               assert.equal(requests.length,8);
