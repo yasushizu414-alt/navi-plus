@@ -1,1 +1,58 @@
-const {chromium}=require('playwright');const assert=require('node:assert/strict');const {pathToFileURL}=require('node:url');(async()=>{const browser=await chromium.launch({headless:true});try{const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.route('https://**/*',r=>r.abort());await page.goto(pathToFileURL(process.cwd()+'/index.html').href);await page.locator('#pinLink').fill('https://www.google.com/maps/search/?api=1&query=43.06%2C141.35');await page.locator('#name').fill('テスト地点');await page.locator('#pinImport').click();await page.locator('#queue').getByText('テスト地点',{exact:false}).waitFor();assert.match(await page.locator('#pinStatus').innerText(),/登録完了/);await page.reload();await page.locator('#places').getByText('テスト地点',{exact:false}).waitFor();await page.locator('#pinLink').fill('https://maps.app.goo.gl/test');await page.locator('#pinImport').click();assert.match(await page.locator('#pinStatus').innerText(),/座標を取得できません/);assert.equal(errors.length,0,errors.join('\n'));console.log('Browser pin registration, persistence, invalid link and JS runtime checks passed')}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const http=require('node:http');
+const old=[{id:'old',name:'既存地点',p:[43.1,141.2],reading:'きそん',region:'札幌市',memo:'保存済み',color:'#ff8800',address:'札幌市',createdAt:1,link:'https://www.google.com/maps?q=43.1,141.2'}], history=[{name:'既存履歴',at:'2025-01-01T00:00:00Z'}];
+const url='https://www.google.com/maps/place/%E6%A0%AA%E5%BC%8F%E4%BC%9A%E7%A4%BE%E3%83%86%E3%82%B9%E3%83%88/@43.333,141.333,17z/data=!3d43.123!4d141.456?address=%E6%9C%AD%E5%B9%8C%E5%B8%82';
+const short='https://maps.app.goo.gl/TestFixture';
+(async()=>{
+ const server=http.createServer((req,res)=>{
+  const path=new URL(req.url,'http://localhost').pathname;
+  if(path==='/main'||path==='/new'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(fs.readFileSync(path==='/main'?'index.html':'location-save-ui.html'))}
+  else {res.statusCode=404;res.end('not found')}
+ }).listen(0,'127.0.0.1');
+ await new Promise(r=>server.once('listening',r));
+ const base='http://127.0.0.1:'+server.address().port;
+ const browser=await chromium.launch({headless:true});
+ try {
+ for (const version of ['main','new']){
+  const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await ctx.route('https://cdn.jsdelivr.net/**',r=>r.abort()); // external map library unavailable in executor
+  const page=await ctx.newPage();page.setDefaultTimeout(12000);
+  const unexpected=[];page.on('pageerror',e=>unexpected.push(e.message));
+  await page.goto(base+'/'+version);
+  await page.evaluate(([old,history])=>{localStorage.setItem('lroute-new-v1',JSON.stringify(old));localStorage.setItem('lroute-history-v1',JSON.stringify(history))},[old,history]);
+  await page.reload();
+  const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lroute-new-v1')));
+  assert.deepEqual(await read(),old);
+  await page.locator('[data-tab=map]').evaluate(b=>b.click());
+  if(version==='main')await page.locator('#pinEntry').click();
+  await page.locator('#pinLink').fill(url);
+  await page.locator('#pinImport').click();
+  await page.waitForFunction(()=>document.querySelector('#pinStatus').textContent.includes('登録完了'));
+  let entries=await read();assert.equal(entries.length,2);assert.deepEqual(entries[0],old[0]);assert.equal(entries[1].name,'株式会社テスト');assert.deepEqual(entries[1].p,[43.123,141.456]);assert.equal(entries[1].address,'札幌市');assert.equal(entries[1].link,url);
+  assert.match(await page.locator('#queue').textContent(),/株式会社テスト/);
+  await page.locator('#pinLink').fill(url);await page.locator('#pinImport').click();await page.waitForFunction(()=>document.querySelector('#pinStatus').textContent.includes('登録完了'));assert.equal((await read()).length,2);
+  await page.locator('#pinLink').fill(short);await page.locator('#pinImport').click();await page.waitForFunction(()=>document.querySelector('#pinStatus').textContent.includes('未接続'));assert.equal((await read()).length,2);assert.equal(await page.locator('#pinOpen').isVisible(),true);
+  await page.locator('#pinLink').fill('不正な地点 https://evil.example/maps?query=43,141');await page.locator('#pinImport').click();await page.waitForFunction(()=>document.querySelector('#pinStatus').textContent.includes('登録できません'));assert.equal((await read()).length,2);
+  await page.reload();assert.equal((await read()).length,2);assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('lroute-history-v1'))),history);
+  await page.goto(base+'/'+version+'?'+new URLSearchParams({share_text:'共有会社\n〒001-0001 北海道札幌市\n43.2,141.2\n'+short}));
+  await page.waitForFunction(()=>!document.querySelector('#shareRegister').disabled);
+  assert.equal(await page.locator('#name').inputValue(),'共有会社');assert.equal(await page.locator('#coord').inputValue(),'43.2,141.2');
+  await page.locator('#shareRegister').click();assert.equal((await read()).length,3);
+  assert.equal((await read())[2].address,'〒001-0001 北海道札幌市');
+  assert.equal(await page.locator('body').getAttribute('data-view'),'nav');
+  assert.deepEqual(unexpected,[]);
+  // mock the authorized resolver's response, not a live short-link test
+  await ctx.route('**/resolver-config.json',r=>r.fulfill({json:{endpoint:'https://resolver.test/lookup'}}));
+  await ctx.route('https://resolver.test/**',r=>r.fulfill({json:{coordinates:[43.5,141.6],name:'短縮リンク試験会社',address:'北海道札幌市'}}));
+  await page.goto(base+'/'+version);
+  await page.locator('[data-tab=map]').evaluate(b=>b.click());if(version==='main')await page.locator('#pinEntry').click();
+  await page.locator('#pinLink').fill(short);
+  await page.locator('#pinImport').click();await page.waitForFunction(()=>document.querySelector('#pinStatus').textContent.includes('登録完了'));
+  assert.equal((await read())[3].name,'短縮リンク試験会社');assert.deepEqual((await read())[3].p,[43.5,141.6]);
+  assert.deepEqual(unexpected,[]);console.log(version+': PASS (direct pin, exact coordinates, duplicate prevention, missing resolver, non-Google rejection, reload, history preservation, share-text registration, mocked resolver)');
+  await ctx.close();
+ }
+ }finally{await browser.close();server.close()}
+})().catch(e=>{console.error(e);process.exit(1)})
