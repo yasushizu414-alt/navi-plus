@@ -16,3 +16,36 @@ jobs:
       - run: npm install --no-save playwright
       - run: npx playwright install --with-deps chromium
       - run: node resolver/browser.test.cjs
+
+  live-pin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify real public Google Maps short links
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {resolveMetadata} from './resolver/worker.mjs';
+          const examples=[
+            ['maps.app.goo.gl','https://maps.app.goo.gl/mngEiZ2w15QjciWF7'],
+            ['goo.gl/maps','https://goo.gl/maps/bqKnW6qiPieSLLK8A'],
+          ];
+          let failures=0;
+          for(const [label,url] of examples){
+            try{
+              const data=await resolveMetadata(url,async (target,options)=>{
+                const r=await fetch(target,options);
+                const next=r.headers.get('location');
+                console.log(label,'redirect',r.status,next?new URL(next,target).hostname:'none');
+                return r;
+              });
+              assert.ok(data.coordinates[0]>42.9&&data.coordinates[0]<43.2&&data.coordinates[1]>141.1&&data.coordinates[1]<141.6,'not a Sapporo pin');
+              assert.ok(data.name.trim(),'missing place name');
+              console.log(label,'LIVE PASS',JSON.stringify(data));
+            }catch(error){failures++;console.error(label,'LIVE FAIL',error.message)}
+          }
+          assert.equal(failures,0,'real short-link verification failed');
+          JS
