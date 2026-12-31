@@ -51,3 +51,6 @@ jobs:
           assert.equal(failures,0,'real short-link verification failed');
           JS
 
+
+      - name: Verify live road-side and highway exclusion
+        run: node resolver/route-live.test.cjs
