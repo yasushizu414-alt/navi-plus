@@ -1,0 +1,62 @@
+name: Google native gesture experiment (no deployment)
+on:
+  push:
+    branches: [test/google-native-gesture]
+permissions:
+  contents: read
+jobs:
+  touch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - name: Test real Google Maps free embedding with mobile touch
+        run: |
+          node <<'JS'
+          const {chromium}=require('playwright');
+          const http=require('node:http');
+          const html='<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}iframe{display:block;border:0;width:100%;height:610px}iframe:fullscreen{width:100%;height:100%}</style><button id="full">全画面</button><iframe title="Google Maps" id="map" allowfullscreen src="https://www.google.com/maps?q=43.06%2C141.35&z=15&t=m&output=embed&hl=ja"></iframe><script>document.getElementById("full").onclick=()=>document.getElementById("map").requestFullscreen()</script>';
+          const server=http.createServer((req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html)}).listen(8765,'127.0.0.1');
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try {
+              const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,deviceScaleFactor:2,locale:'ja-JP'});
+              const page=await ctx.newPage();
+              page.setDefaultTimeout(25000);
+              await page.goto('http://127.0.0.1:8765',{waitUntil:'domcontentloaded'});
+              const iframe=page.locator('#map');
+              await iframe.waitFor();
+              const frame=page.frameLocator('#map');
+              const report=frame.locator('a[href*="rapsrc"]');
+              await report.first().waitFor({state:'attached',timeout:35000});
+              const center=async()=>{const href=await report.first().getAttribute('href');return href?.match(/@(-?[0-9.]+),(-?[0-9.]+),([0-9.]+)z/)?.slice(1,3).map(Number)||null};
+              const cdp=await ctx.newCDPSession(page);
+              async function swipe(){
+                const b=await iframe.boundingBox();
+                const x=Math.round(b.x+b.width*.38),y=Math.round(b.y+b.height*.48);
+                await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+                for(let i=1;i<=12;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+i*9,y:y+Math.round(i*3)}]});await page.waitForTimeout(25)}
+                await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+                await page.waitForTimeout(1800);
+              }
+              console.log('initial map center:',await center());
+              const a=await center();await swipe();const b=await center();
+              console.log('NORMAL_ONE_FINGER',JSON.stringify({before:a,after:b,changed:JSON.stringify(a)!==JSON.stringify(b)}));
+              // Native Google UI full-screen control if present, otherwise test the user-clicked host fullscreen button.
+              const buttons=await frame.locator('button').evaluateAll(es=>es.map(e=>({name:e.getAttribute('aria-label')||e.title||e.textContent||'',visible:!!e.getClientRects().length})).filter(e=>e.visible));
+              console.log('Visible Google controls:',JSON.stringify(buttons));
+              const native=frame.getByRole('button',{name:/全画面|フルスクリーン|fullscreen/i});
+              if(await native.count()&&await native.first().isVisible()){await native.first().click();console.log('Google native fullscreen clicked')}
+              else{await page.locator('#full').click();console.log('Host fullscreen clicked')}
+              await page.waitForTimeout(1000);
+              console.log('fullscreen host:',await page.evaluate(()=>!!document.fullscreenElement));
+              const c=await center();await swipe();const d=await center();
+              console.log('FULLSCREEN_ONE_FINGER',JSON.stringify({before:c,after:d,changed:JSON.stringify(c)!==JSON.stringify(d)}));
+              await cdp.detach();
+            } finally {await browser.close();server.close()}
+          })().catch(e=>{console.error(e);server.close();process.exit(1)})
+          JS
