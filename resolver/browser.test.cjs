@@ -29,6 +29,27 @@ const short='https://maps.app.goo.gl/TestFixture';
   const frame=page.locator('#googleMapFrame');
   assert.equal(new URL(await frame.getAttribute('src')).hostname,'www.google.com');
   assert.equal(new URL(await frame.getAttribute('src')).searchParams.get('t'),'k');
+  // Actual mobile touch input, not a direct call to the pan function.
+  const surface=page.locator('#mapPanSurface');
+  assert.equal(await page.locator('#map').getAttribute('data-pan'),'single');
+  await surface.scrollIntoViewIfNeeded();
+  const box=await surface.boundingBox();
+  assert.ok(box&&box.width>220&&box.height>80);
+  const cdp=await ctx.newCDPSession(page);
+  const before=new URL(await frame.getAttribute('src')).searchParams.get('q').split(',').map(Number);
+  const x=Math.round(box.x+box.width*.4),y=Math.round(box.y+box.height*.5);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+100,y:y+25}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  const after=new URL(await frame.getAttribute('src')).searchParams.get('q').split(',').map(Number);
+  assert.ok(after[1]<before[1]-.005,'single-finger drag should move west');
+  assert.ok(after[0]>before[0],'downward drag should move north');
+  assert.deepEqual(await read(),old);
+  await page.locator('#panToggle').click();assert.equal(await surface.isVisible(),false);
+  await page.locator('#panToggle').click();assert.equal(await surface.isVisible(),true);
+  await cdp.detach();
+  console.log(version+': real mobile touch gesture, native mode toggle and saved data passed');
+
   if(version==='main')await page.locator('#pinEntry').click();
   await page.locator('#mapMode').click();
   assert.equal(new URL(await frame.getAttribute('src')).searchParams.get('t'),'m');
@@ -64,4 +85,5 @@ const short='https://maps.app.goo.gl/TestFixture';
  }
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exit(1)})
+
 
