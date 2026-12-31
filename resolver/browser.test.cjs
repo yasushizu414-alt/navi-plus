@@ -131,6 +131,25 @@ const short='https://maps.app.goo.gl/TestFixture';
   assert.deepEqual(await read(),savedBefore);
   assert.deepEqual(unexpected,[]);
   console.log(version+': local daily cap blocks map load before any official API call PASS');
+  await page.evaluate(()=>{const today=new Date().toISOString().slice(0,10);localStorage.setItem('navi-google-map-loads-v1',JSON.stringify({month:today.slice(0,7),days:{previous:3000}}))});
+  await page.reload();
+  await page.locator('[data-tab=map]').evaluate(b=>b.click());
+  await page.waitForFunction(()=>document.querySelector('#googleApiStatus').textContent.includes('上限に達しました'));
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances?.length||0),0);
+  assert.equal(await frame.isVisible(),true);
+  await page.evaluate(()=>localStorage.removeItem('navi-google-map-loads-v1'));
+  await page.reload();
+  await page.locator('[data-tab=map]').evaluate(b=>b.click());
+  await page.waitForFunction(()=>document.querySelector('#googleApiStatus').textContent.includes('接続済み'));
+  await page.evaluate(()=>window.gm_authFailure());
+  assert.equal(await frame.isVisible(),true);
+  assert.equal(await page.locator('#googleMapNative').isVisible(),false);
+  assert.equal(await page.locator('#mapPanSurface').isVisible(),true);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('navi-google-map-api-key-v1')),null);
+  assert.deepEqual(await read(),savedBefore);
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('lroute-history-v1'))),history);
+  assert.deepEqual(unexpected,[]);
+  console.log(version+': monthly cap and authentication failure safely return to original map, data intact PASS');
   await ctx.close();
  }
  }finally{await browser.close();server.close()}
