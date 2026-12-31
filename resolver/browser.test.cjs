@@ -17,7 +17,7 @@ const short='https://maps.app.goo.gl/TestFixture';
  try {
  for (const version of ['main','new']){
   const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
-  await ctx.route('https://cdn.jsdelivr.net/**',r=>r.abort()); // external map library unavailable in executor
+  await ctx.route('https://www.google.com/maps?**',r=>r.fulfill({contentType:'text/html',body:'<html><body>Google Maps iframe test fixture</body></html>'}));
   const page=await ctx.newPage();page.setDefaultTimeout(12000);
   const unexpected=[];page.on('pageerror',e=>unexpected.push(e.message));
   await page.goto(base+'/'+version);
@@ -26,11 +26,19 @@ const short='https://maps.app.goo.gl/TestFixture';
   const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lroute-new-v1')));
   assert.deepEqual(await read(),old);
   await page.locator('[data-tab=map]').evaluate(b=>b.click());
+  const frame=page.locator('#googleMapFrame');
+  assert.equal(new URL(await frame.getAttribute('src')).hostname,'www.google.com');
+  assert.equal(new URL(await frame.getAttribute('src')).searchParams.get('t'),'k');
+  if(version==='main')await page.locator('#pinEntry').click();
+  await page.locator('#mapMode').click();
+  assert.equal(new URL(await frame.getAttribute('src')).searchParams.get('t'),'m');
+  await page.locator('#mapMode').click();
+  assert.equal(new URL(await frame.getAttribute('src')).searchParams.get('t'),'k');
   if(version==='main')await page.locator('#pinEntry').click();
   await page.locator('#pinLink').fill(url);
   await page.locator('#pinImport').click();
   await page.waitForFunction(()=>document.querySelector('#pinStatus').textContent.includes('登録完了'));
-  let entries=await read();assert.equal(entries.length,2);assert.deepEqual(entries[0],old[0]);assert.equal(entries[1].name,'株式会社テスト');assert.deepEqual(entries[1].p,[43.123,141.456]);assert.equal(entries[1].address,'札幌市');assert.equal(entries[1].link,url);
+  let entries=await read();assert.equal(entries.length,2);assert.deepEqual(entries[0],old[0]);assert.equal(entries[1].name,'株式会社テスト');assert.deepEqual(entries[1].p,[43.123,141.456]);assert.equal(entries[1].address,'札幌市');assert.equal(entries[1].link,url);assert.equal(new URL(await frame.getAttribute('src')).searchParams.get('q'),'43.123,141.456');
   assert.match(await page.locator('#queue').textContent(),/株式会社テスト/);
   await page.locator('#pinLink').fill(url);await page.locator('#pinImport').click();await page.waitForFunction(()=>document.querySelector('#pinStatus').textContent.includes('登録完了'));assert.equal((await read()).length,2);
   await page.locator('#pinLink').fill(short);await page.locator('#pinImport').click();await page.waitForFunction(()=>document.querySelector('#pinStatus').textContent.includes('未接続'));assert.equal((await read()).length,2);assert.equal(await page.locator('#pinOpen').isVisible(),true);
@@ -56,3 +64,4 @@ const short='https://maps.app.goo.gl/TestFixture';
  }
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exit(1)})
+
