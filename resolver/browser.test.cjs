@@ -122,6 +122,15 @@ const short='https://maps.app.goo.gl/TestFixture';
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('lroute-history-v1'))),history);
   assert.deepEqual(unexpected,[]);
   console.log(version+': mocked official Maps greedy gestures, one instance reused and preserved data PASS');
+  await page.evaluate(()=>{const today=new Date().toISOString().slice(0,10);localStorage.setItem('navi-google-map-loads-v1',JSON.stringify({month:today.slice(0,7),days:{[today]:90}}))});
+  await page.reload();
+  await page.locator('[data-tab=map]').evaluate(b=>b.click());
+  await page.waitForFunction(()=>document.querySelector('#googleApiStatus').textContent.includes('上限に達しました'));
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances?.length||0),0);
+  assert.equal(await frame.isVisible(),true);
+  assert.deepEqual(await read(),savedBefore);
+  assert.deepEqual(unexpected,[]);
+  console.log(version+': local daily cap blocks map load before any official API call PASS');
   await ctx.close();
  }
  }finally{await browser.close();server.close()}
