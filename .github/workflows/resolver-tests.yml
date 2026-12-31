@@ -16,6 +16,7 @@ jobs:
       - run: npm install --no-save playwright
       - run: npx playwright install --with-deps chromium
       - run: node resolver/browser.test.cjs
+      - run: node resolver/route.test.cjs
 
   live-pin:
     runs-on: ubuntu-latest
@@ -49,3 +50,4 @@ jobs:
           }
           assert.equal(failures,0,'real short-link verification failed');
           JS
+
