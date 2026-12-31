@@ -81,9 +81,79 @@ const short='https://maps.app.goo.gl/TestFixture';
   await page.locator('#pinImport').click();await page.waitForFunction(()=>document.querySelector('#pinStatus').textContent.includes('登録完了'));
   assert.equal((await read())[3].name,'短縮リンク試験会社');assert.deepEqual((await read())[3].p,[43.5,141.6]);
   assert.deepEqual(unexpected,[]);console.log(version+': PASS (direct pin, exact coordinates, duplicate prevention, missing resolver, non-Google rejection, reload, history preservation, share-text registration, mocked resolver)');
+  // Official Maps integration: stub ONLY the external Maps JS API.
+  await ctx.route('https://maps.googleapis.com/maps/api/js?**',r=>r.fulfill({contentType:'application/javascript',body:`
+     window.nativeMapInstances=[];
+     class MockMap{
+       constructor(el,options){this.el=el;this.options=options;this.center=options.center;this.zoom=options.zoom;this.type=options.mapTypeId;this.listeners={};window.nativeMapInstances.push(this);
+         setTimeout(()=>this.fire('tilesloaded'),30);}
+       addListener(n,cb){(this.listeners[n]||=[]).push(cb);return {remove(){}}}
+       fire(n){(this.listeners[n]||[]).forEach(f=>f())}
+       getCenter(){return {lat:()=>this.center.lat,lng:()=>this.center.lng}}
+       setCenter(c){this.center=c;this.fire('idle')}
+       getZoom(){return this.zoom}
+       setZoom(z){this.zoom=z;this.fire('idle')}
+       getMapTypeId(){return this.type}
+       setMapTypeId(t){this.type=t;this.fire('idle')}
+     }
+     window.google={maps:{Map:MockMap,Marker:class{constructor(o){this.position=o.position}setPosition(p){this.position=p}},event:{clearInstanceListeners(){}}}};
+     window.naviGoogleNativeReady();
+  `}));
+  const savedBefore=await read(),iframeBefore=await frame.getAttribute('src');
+  await page.locator('#googleApiSetup summary').click();
+  await page.locator('#googleApiKey').fill('AIza'+'a'.repeat(35));
+  await page.locator('#googleApiEnable').click();
+  assert.match(await page.locator('#googleApiStatus').textContent(),/確認してから/);
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances?.length||0),0);
+  await page.locator('#googleApiApproved').check();
+  await page.locator('#googleApiEnable').click();
+  await page.waitForFunction(()=>document.querySelector('#googleApiStatus').textContent.includes('接続済み'));
+  assert.equal(await page.locator('#googleMapNative').isVisible(),true);
+  assert.equal(await frame.isVisible(),false);
+  assert.equal(await surface.isVisible(),false);
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances[0].options.gestureHandling),'greedy');
+  await page.locator('#mapPanZoomIn').click();
+  await page.locator('#mapMode').evaluate(b=>b.click());
+  await page.evaluate(()=>{const m=window.nativeMapInstances[0];m.fire('dragstart');m.setCenter({lat:43.7,lng:141.7})});
+  assert.match(await page.locator('#googleMapOpen').getAttribute('href'),/43.7%2C141.7/);
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances.length),1);
+  assert.equal(await frame.getAttribute('src'),iframeBefore);
+  assert.deepEqual(await read(),savedBefore);
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('lroute-history-v1'))),history);
+  assert.deepEqual(unexpected,[]);
+  console.log(version+': mocked official Maps greedy gestures, one instance reused and preserved data PASS');
+  await page.evaluate(()=>{const today=new Date().toISOString().slice(0,10);localStorage.setItem('navi-google-map-loads-v1',JSON.stringify({month:today.slice(0,7),days:{[today]:90}}))});
+  await page.reload();
+  await page.locator('[data-tab=map]').evaluate(b=>b.click());
+  await page.waitForFunction(()=>document.querySelector('#googleApiStatus').textContent.includes('上限に達しました'));
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances?.length||0),0);
+  assert.equal(await frame.isVisible(),true);
+  assert.deepEqual(await read(),savedBefore);
+  assert.deepEqual(unexpected,[]);
+  console.log(version+': local daily cap blocks map load before any official API call PASS');
+  await page.evaluate(()=>{const today=new Date().toISOString().slice(0,10);localStorage.setItem('navi-google-map-loads-v1',JSON.stringify({month:today.slice(0,7),days:{previous:3000}}))});
+  await page.reload();
+  await page.locator('[data-tab=map]').evaluate(b=>b.click());
+  await page.waitForFunction(()=>document.querySelector('#googleApiStatus').textContent.includes('上限に達しました'));
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances?.length||0),0);
+  assert.equal(await frame.isVisible(),true);
+  await page.evaluate(()=>localStorage.removeItem('navi-google-map-loads-v1'));
+  await page.reload();
+  await page.locator('[data-tab=map]').evaluate(b=>b.click());
+  await page.waitForFunction(()=>document.querySelector('#googleApiStatus').textContent.includes('接続済み'));
+  await page.evaluate(()=>window.gm_authFailure());
+  assert.equal(await frame.isVisible(),true);
+  assert.equal(await page.locator('#googleMapNative').isVisible(),false);
+  assert.equal(await page.locator('#mapPanSurface').isVisible(),true);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('navi-google-map-api-key-v1')),null);
+  assert.deepEqual(await read(),savedBefore);
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('lroute-history-v1'))),history);
+  assert.deepEqual(unexpected,[]);
+  console.log(version+': monthly cap and authentication failure safely return to original map, data intact PASS');
   await ctx.close();
  }
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exit(1)})
+
 
 
