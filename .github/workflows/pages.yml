@@ -23,7 +23,7 @@ jobs:
           enablement: true
       - run: |
           mkdir -p public
-          cp index.html location-save-ui.html manifest.webmanifest icon.svg sw.js public/
+          cp index.html location-save-ui.html manifest.webmanifest icon.svg sw.js google-map-check.html public/
           if [ -f resolver-config.json ]; then cp resolver-config.json public/; fi
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -54,6 +54,9 @@ jobs:
           done
           cmp public/location-save-ui.html /tmp/location-save-ui.html
           echo "Both public app pages match deployed source"
+          curl --fail --silent --show-error --location --retry 4 --retry-delay 5 --max-time 30 "${PAGE_URL%/}/google-map-check.html?verify=${GITHUB_RUN_ID}" -o /tmp/google-map-check.html
+          cmp public/google-map-check.html /tmp/google-map-check.html
+          echo "Isolated map connection test page matches deployed source"
   app-test:
     runs-on: ubuntu-latest
     steps:
