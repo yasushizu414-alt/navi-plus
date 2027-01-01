@@ -17,7 +17,11 @@ const short='https://maps.app.goo.gl/TestFixture';
  try {
  for (const version of ['main','new']){
   const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
-  await ctx.route('https://www.google.com/maps?**',r=>r.fulfill({contentType:'text/html',body:'<html><body>Google Maps iframe test fixture</body></html>'}));
+  let holdMapLoad=false, heldRoutes=[];
+  await ctx.route('https://www.google.com/maps?**',r=>{
+   if(holdMapLoad){heldRoutes.push(r);return}
+   return r.fulfill({contentType:'text/html',body:'<html><body>Google Maps iframe test fixture</body></html>'})
+  });
   const page=await ctx.newPage();page.setDefaultTimeout(12000);
   const unexpected=[];page.on('pageerror',e=>unexpected.push(e.message));
   await page.goto(base+'/'+version);
@@ -38,17 +42,33 @@ const short='https://maps.app.goo.gl/TestFixture';
   const cdp=await ctx.newCDPSession(page);
   const before=new URL(await frame.getAttribute('src')).searchParams.get('q').split(',').map(Number);
   const x=Math.round(box.x+box.width*.4),y=Math.round(box.y+box.height*.5);
+  assert.equal(await page.locator('#panToggle,#mapPanStatus').count(),0);
+  assert.ok(!(/1本指|指1本/.test(await page.locator('body').innerText())));
+  const oldSrc=await frame.getAttribute('src');
+  holdMapLoad=true;
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+100,y:y+25}]});
+  assert.equal(await frame.getAttribute('src'),oldSrc);
+  assert.equal(await page.locator('.map-standby').count(),0);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await page.waitForFunction(()=>!!document.querySelector('.map-standby'));
+  assert.equal(await frame.getAttribute('src'),oldSrc);
+  assert.equal(await frame.isVisible(),true);
+  assert.equal(await page.locator('.map-standby').isVisible(),false);
+  const deadline=Date.now()+5000;
+  while(!heldRoutes.length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,10));
+  assert.equal(heldRoutes.length,1);
+  holdMapLoad=false;
+  await heldRoutes.shift().fulfill({contentType:'text/html',body:'<html><body>Google Maps new fixture</body></html>'});
+  await page.waitForFunction(old=>document.querySelector('#googleMapFrame').getAttribute('src')!==old,oldSrc);
+  assert.equal(await page.locator('.map-standby').count(),0);
   const after=new URL(await frame.getAttribute('src')).searchParams.get('q').split(',').map(Number);
   assert.ok(after[1]<before[1]-.005,'single-finger drag should move west');
   assert.ok(after[0]>before[0],'downward drag should move north');
   assert.deepEqual(await read(),old);
-  await page.locator('#panToggle').click();assert.equal(await surface.isVisible(),false);
-  await page.locator('#panToggle').click();assert.equal(await surface.isVisible(),true);
+  assert.equal(await surface.isVisible(),true);
   await cdp.detach();
-  console.log(version+': real mobile touch gesture, native mode toggle and saved data passed');
+  console.log(version+': mobile touch gesture, no toggle/label, buffered frame and saved data passed');
 
   if(version==='main')await page.locator('#pinEntry').click();
   await page.locator('#mapMode').click();
@@ -256,6 +276,7 @@ const short='https://maps.app.goo.gl/TestFixture';
  }
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exit(1)})
+
 
 
 
