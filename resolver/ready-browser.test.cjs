@@ -83,7 +83,7 @@ const short='https://maps.app.goo.gl/TestFixture';
   assert.deepEqual(unexpected,[]);console.log(version+': PASS (direct pin, exact coordinates, duplicate prevention, missing resolver, non-Google rejection, reload, history preservation, share-text registration, mocked resolver)');
   // Official Maps integration: stub ONLY the external Maps JS API.
   await ctx.route('https://maps.googleapis.com/maps/api/js?**',r=>r.fulfill({contentType:'application/javascript',body:`
-     window.nativeMapInstances=[];window.nativePolylines=[];
+     window.nativeMapInstances=[];window.nativePolylines=[];window.nativeTrafficLayers=[];
      class MockMap{
        constructor(el,options){this.el=el;this.options=options;this.center=options.center;this.zoom=options.zoom;this.type=options.mapTypeId;this.listeners={};window.nativeMapInstances.push(this);
          setTimeout(()=>this.fire('tilesloaded'),30);}
@@ -99,7 +99,7 @@ const short='https://maps.app.goo.gl/TestFixture';
        setTilt(t){this.tilt=t}
        setMapTypeId(t){this.type=t;this.fire('maptypeid_changed');this.fire('idle')}
      }
-     window.google={maps:{Map:MockMap,Marker:class{constructor(o){this.position=o.position}setPosition(p){this.position=p}},Polyline:class{constructor(o){this.options=o;this.map=o.map;window.nativePolylines.push(this)}setMap(m){this.map=m}},OverlayView:class{setMap(m){this.map=m}getProjection(){return {fromContainerPixelToLatLng(){return{lat:()=>43.31111,lng:()=>141.41111}}}}},Point:class{constructor(x,y){this.x=x;this.y=y}},event:{clearInstanceListeners(){}}}};
+     window.google={maps:{Map:MockMap,TrafficLayer:class{constructor(){this.map=null;window.nativeTrafficLayers.push(this)}setMap(m){this.map=m}},Marker:class{constructor(o){this.position=o.position}setPosition(p){this.position=p}},Polyline:class{constructor(o){this.options=o;this.map=o.map;window.nativePolylines.push(this)}setMap(m){this.map=m}},OverlayView:class{setMap(m){this.map=m}getProjection(){return {fromContainerPixelToLatLng(){return{lat:()=>43.31111,lng:()=>141.41111}}}}},Point:class{constructor(x,y){this.x=x;this.y=y}},event:{clearInstanceListeners(){}}}};
      window.naviGoogleNativeReady();
   `}));
   const savedBefore=await read(),iframeBefore=await frame.getAttribute('src');
@@ -132,6 +132,11 @@ const short='https://maps.app.goo.gl/TestFixture';
   assert.deepEqual(await page.evaluate(()=>window.nativePolylines.at(-1).options.path),[{lat:43.1,lng:141.1},{lat:43.2,lng:141.2}]);
   await page.evaluate(()=>invalidate());
   assert.equal(await page.evaluate(()=>window.nativePolylines.filter(x=>x.map).length),0);
+  await page.evaluate(()=>{plan=[{name:'高速試験',shape:[[43.1,141.1],[43.2,141.2]],length:2,time:120,steps:[],highway:true,toll:false}];planStart=Date.now();renderPlanSummary()});
+  assert.equal(await page.evaluate(()=>window.nativeTrafficLayers.filter(x=>x.map).length),1);
+  await page.locator('#trafficLayerToggle').evaluate(b=>b.click());assert.equal(await page.evaluate(()=>window.nativeTrafficLayers.filter(x=>x.map).length),0);
+  await page.locator('#trafficLayerToggle').evaluate(b=>b.click());assert.equal(await page.evaluate(()=>window.nativeTrafficLayers.filter(x=>x.map).length),1);
+  await page.evaluate(()=>invalidate());assert.equal(await page.evaluate(()=>window.nativeTrafficLayers.filter(x=>x.map).length),0);
   const nativeHost=page.locator('#googleMapNative');
   await nativeHost.scrollIntoViewIfNeeded();
   const nativeBox=await nativeHost.boundingBox();const session=await ctx.newCDPSession(page);
@@ -209,6 +214,16 @@ const short='https://maps.app.goo.gl/TestFixture';
   await page.evaluate(()=>{plan=[{name:'仮の経路',length:10,time:600,shape:[[43,141],[43,141.1]],steps:[{instruction:'左折',street_names:['試験道路']}],highway:true,toll:false}];planStart=Date.now();renderPlanSummary();showRemaining({coords:{latitude:43,longitude:141.05,accuracy:5}})});
   assert.equal(await page.locator('#trafficWarning').getAttribute('hidden'),null);assert.match(await page.locator('#steps').textContent(),/試験道路/);assert.match(await page.locator('#remainingSummary').textContent(),/5\.0 km/);
   assert.deepEqual(unexpected,[]);console.log(version+': category, region, kana, edit/cancel, registration metadata, history backup, 7-stop approximate order, highway warning and remaining summary PASS');
+  let nameCalls=0,unavailable=false;
+  await ctx.route('https://overpass.private.coffee/api/interpreter',async r=>{nameCalls++;const body=new URLSearchParams(r.request().postData()).get('data');assert.match(body,/around:120,43\.061,141\.350/);assert.ok(!body.includes('43.061234'));if(unavailable){await r.fulfill({status:503,body:'unavailable'});return}await r.fulfill({json:{elements:[{type:'node',lat:43.061234,lon:141.350123,tags:{highway:'traffic_signals','name:ja':'試験信号'}},{type:'node',lat:43.061234,lon:141.351023,tags:{junction:'yes',name:'別交差点A'}},{type:'node',lat:43.061234,lon:141.351024,tags:{junction:'yes',name:'別交差点B'}},{type:'node',lat:43.061234,lon:141.350123,tags:{name:'無関係の店舗'}}]}})});
+  const makePlan=()=>page.evaluate(()=>{plan=[{name:'交差点試験',length:1,time:60,shape:[[43.0601,141.350123],[43.061234,141.350123],[43.061234,141.351023],[43.063,141.352]],steps:[{instruction:'左折',begin_shape_index:1},{instruction:'右折',begin_shape_index:2}],highway:true,toll:false}];planStart=Date.now();renderPlanSummary()});
+  await makePlan();await page.evaluate(()=>loadJunctionNames(plan));assert.equal(nameCalls,1);assert.match(await page.locator('#steps').textContent(),/信号名：試験信号/);assert.doesNotMatch(await page.locator('#steps').textContent(),/別交差点|無関係の店舗/);assert.match(await page.locator('#junctionStatus').textContent(),/1 \/ 2 箇所/);
+  await page.evaluate(()=>loadJunctionNames(plan));assert.equal(nameCalls,1,'cached rounded road-area lookup must not repeat');
+  unavailable=true;await page.evaluate(()=>intersectionCache.clear());await makePlan();await page.evaluate(()=>loadJunctionNames(plan));assert.equal(nameCalls,2);assert.match(await page.locator('#junctionStatus').textContent(),/取得できません/);assert.doesNotMatch(await page.locator('#steps').textContent(),/試験信号/);assert.equal(await page.locator('#trafficWarning').getAttribute('hidden'),null);
+  assert.equal(await page.evaluate(()=>reportedClosure({incidents:[{road_closed:true}]})),true);assert.equal(await page.evaluate(()=>reportedClosure({incidents:[{type:'road_closure'}]})),true);assert.equal(await page.evaluate(()=>reportedClosure({incidents:[]})),false);
+  await ctx.route('https://valhalla1.openstreetmap.de/route?**',r=>r.fulfill({json:{trip:{incidents:[{road_closed:true}],legs:[{}]}}}));
+  await assert.rejects(page.evaluate(()=>routeCandidate([43,141],[43.1,141.1],null,true)),/通行止め情報のある経路は使用できません/);
+  assert.deepEqual(unexpected,[]);console.log(version+': named signal lookup, ambiguous name rejection, rounded query, cache, provider failure, live-traffic layer toggle and closure flag PASS');
   await ctx.close();
  }
  }finally{await browser.close();server.close()}
