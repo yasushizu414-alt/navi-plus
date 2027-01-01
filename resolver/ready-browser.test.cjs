@@ -215,15 +215,17 @@ const short='https://maps.app.goo.gl/TestFixture';
   assert.equal(await page.locator('#trafficWarning').getAttribute('hidden'),null);assert.match(await page.locator('#steps').textContent(),/試験道路/);assert.match(await page.locator('#remainingSummary').textContent(),/5\.0 km/);
   assert.deepEqual(unexpected,[]);console.log(version+': category, region, kana, edit/cancel, registration metadata, history backup, 7-stop approximate order, highway warning and remaining summary PASS');
   let nameCalls=0,unavailable=false;
-  await ctx.route('https://overpass.private.coffee/api/interpreter',async r=>{nameCalls++;const body=new URLSearchParams(r.request().postData()).get('data');assert.match(body,/around:120,43\.061,141\.350/);assert.ok(!body.includes('43.061234'));if(unavailable){await r.fulfill({status:503,body:'unavailable'});return}await r.fulfill({json:{elements:[{type:'node',lat:43.061234,lon:141.350123,tags:{highway:'traffic_signals','name:ja':'試験信号'}},{type:'node',lat:43.061234,lon:141.351023,tags:{junction:'yes',name:'別交差点A'}},{type:'node',lat:43.061234,lon:141.351024,tags:{junction:'yes',name:'別交差点B'}},{type:'node',lat:43.061234,lon:141.350123,tags:{name:'無関係の店舗'}}]}})});
+  await ctx.route('**/junction-data/manifest.json',r=>r.fulfill({json:{format:1,license:'ODbL-1.0',snapshot:'2026-12-31T00:00:00Z',count:3,tiles:{'43_141':3}}}));
+  await ctx.route('**/junction-data/43_141.json?**',async r=>{nameCalls++;if(unavailable){await r.fulfill({status:503,body:'unavailable'});return}await r.fulfill({json:[[43.061234,141.350123,'試験信号','信号'],[43.061234,141.351023,'別交差点A','交差点'],[43.061234,141.351024,'別交差点B','交差点']]})});
+  assert.deepEqual((await page.evaluate(()=>junctionTileKeys({lat:43.00001,lon:141.00001}))).sort(),['42_140','42_141','43_140','43_141']);
   const makePlan=()=>page.evaluate(()=>{plan=[{name:'交差点試験',length:1,time:60,shape:[[43.0601,141.350123],[43.061234,141.350123],[43.061234,141.351023],[43.063,141.352]],steps:[{instruction:'左折',begin_shape_index:1},{instruction:'右折',begin_shape_index:2}],highway:true,toll:false}];planStart=Date.now();renderPlanSummary()});
   await makePlan();await page.evaluate(()=>loadJunctionNames(plan));assert.equal(nameCalls,1);assert.match(await page.locator('#steps').textContent(),/信号名：試験信号/);assert.doesNotMatch(await page.locator('#steps').textContent(),/別交差点|無関係の店舗/);assert.match(await page.locator('#junctionStatus').textContent(),/1 \/ 2 箇所/);
-  await page.evaluate(()=>loadJunctionNames(plan));assert.equal(nameCalls,1,'cached rounded road-area lookup must not repeat');
+  await page.evaluate(()=>loadJunctionNames(plan));assert.equal(nameCalls,1,'cached local public tile must not repeat');
   unavailable=true;await page.evaluate(()=>intersectionCache.clear());await makePlan();await page.evaluate(()=>loadJunctionNames(plan));assert.equal(nameCalls,2);assert.match(await page.locator('#junctionStatus').textContent(),/取得できません/);assert.doesNotMatch(await page.locator('#steps').textContent(),/試験信号/);assert.equal(await page.locator('#trafficWarning').getAttribute('hidden'),null);
   assert.equal(await page.evaluate(()=>reportedClosure({incidents:[{road_closed:true}]})),true);assert.equal(await page.evaluate(()=>reportedClosure({incidents:[{type:'road_closure'}]})),true);assert.equal(await page.evaluate(()=>reportedClosure({incidents:[]})),false);
   await ctx.route('https://valhalla1.openstreetmap.de/route?**',r=>r.fulfill({json:{trip:{incidents:[{road_closed:true}],legs:[{}]}}}));
   await assert.rejects(page.evaluate(()=>routeCandidate([43,141],[43.1,141.1],null,true)),/通行止め情報のある経路は使用できません/);
-  assert.deepEqual(unexpected,[]);console.log(version+': named signal lookup, ambiguous name rejection, rounded query, cache, provider failure, live-traffic layer toggle and closure flag PASS');
+  assert.deepEqual(unexpected,[]);console.log(version+': named signal lookup, ambiguous name rejection, local static tiles, boundary, cache, unavailable tile, live-traffic layer toggle and closure flag PASS');
   await ctx.close();
  }
  }finally{await browser.close();server.close()}
