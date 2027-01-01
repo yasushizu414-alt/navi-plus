@@ -55,9 +55,9 @@ if(process.env.NAVI_MAPS_DEMO_NO_BILLING!=='yes'||!key){
     assert.equal(await page.evaluate(()=>nativeGoogleMap===window.__testedMap),true);
     const initialType=await page.evaluate(()=>nativeGoogleMap.getMapTypeId());
     assert.equal(initialType,'hybrid','default satellite layer');
-    await page.locator('#mapModeTop').click();
+    await page.locator(version==='main'?'#mapModeTop':'#mapMode').click();
     await page.waitForFunction(()=>nativeGoogleMap.getMapTypeId()==='roadmap');
-    await page.locator('#mapModeTop').click();
+    await page.locator(version==='main'?'#mapModeTop':'#mapMode').click();
     await page.waitForFunction(()=>nativeGoogleMap.getMapTypeId()==='hybrid');
     const initialZoom=await page.evaluate(()=>nativeGoogleMap.getZoom());
     await page.locator('#mapPanZoomIn').click();
