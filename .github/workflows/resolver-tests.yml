@@ -17,6 +17,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node resolver/browser.test.cjs
       - run: node resolver/route.test.cjs
+      - name: Verify isolated no-billing map connection diagnostic with simulated API
+        run: node map-check.test.cjs
 
   live-pin:
     runs-on: ubuntu-latest

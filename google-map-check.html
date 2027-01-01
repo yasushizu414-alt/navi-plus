@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Navi＋ Google Maps 接続テスト</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f8fa;color:#17202a;font:16px/1.55 system-ui,sans-serif}main{max-width:680px;margin:auto;background:#fff;min-height:100vh;padding:18px}h1{font-size:22px;margin:0 0 12px}h2{font-size:17px;margin:18px 0 8px}p{margin:8px 0}a{color:#125a91}button,input{font:inherit;min-height:46px}button{border:1px solid #c9d3dd;border-radius:8px;background:#fff;padding:8px 14px;color:#152431;font-weight:600}button.primary{background:#176b92;color:white;border:0;width:100%;margin:12px 0 0}button:disabled{opacity:.5}input[type=password]{width:100%;border:1px solid #b9c4ce;padding:10px;border-radius:8px;margin:8px 0}input[type=checkbox]{min-height:0;width:20px;height:20px;flex-shrink:0;accent-color:#176b92}label.confirm{display:flex;gap:8px;align-items:flex-start;margin-top:6px}small{color:#526170}#status{padding:10px 12px;background:#edf3f7;border-radius:8px;margin-top:12px}#status[data-state=error]{background:#fff0ec;color:#8f271c}#map{height:340px;min-height:240px;background:#e9eef0;border-radius:8px;overflow:hidden;touch-action:none}#controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}#results{list-style:none;padding:0;margin:0}#results li{display:flex;justify-content:space-between;border-bottom:1px solid #e5e9ed;padding:9px 0;gap:12px}output{font-weight:bold;white-space:nowrap;color:#5c6773}output[data-state=pass]{color:#087c45}#report{width:100%;margin-top:12px} [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Navi＋ 地図接続テスト</h1>
+<p>無料のデモキーで公式Google Mapsを検証する専用ページです。登録済み地点・履歴・公開版には変更を加えません。</p>
+<p><a href="https://developers.google.com/maps/documentation/javascript/demo-key?hl=ja" target="_blank" rel="noopener noreferrer">Google公式のデモキー発行手順</a></p>
+<p><small>デモキーは検証専用です。本番用キーや支払い情報は入力しないでください。</small></p>
+<form id="setup">
+<label for="key">Maps Demo Key</label>
+<input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="Googleで発行したデモキー" required>
+<label class="confirm"><input id="confirmed" type="checkbox" required><span>Google発行のデモキーで、請求先登録をしていないことを確認しました。</span></label>
+<button id="start" class="primary" type="submit">地図接続をテスト</button>
+</form>
+<p id="status" role="status" aria-live="polite">未接続：キーを入力すると検証を開始します。</p>
+<section id="mapSection" hidden>
+<div id="map" aria-label="Google Maps テスト地図"></div>
+<div id="controls">
+<button id="road" disabled>通常地図</button><button id="sat" disabled>航空写真</button><button id="minus" disabled aria-label="縮小">−</button><button id="plus" disabled aria-label="拡大">＋</button>
+</div>
+<p><small>指1本で地図を動かし、通常地図・航空写真・拡大縮小を操作してください。</small></p>
+</section>
+<h2>検証結果</h2>
+<ul id="results">
+<li>公式地図の表示 <output id="tile">未検証</output></li>
+<li>指1本の連続ドラッグ <output id="drag">未検証</output></li>
+<li>通常地図 ⇔ 航空写真 <output id="layers">未検証</output></li>
+<li>拡大・縮小 <output id="zoom">未検証</output></li>
+</ul>
+<button id="report" disabled>結果をコピー（キーなし）</button>
+<p><small>キーはこのページに保存しません。接続時にGoogleへ直接送信されます。このページでは地図インスタンス1個だけを作ります。デモキーの無料条件はGoogle側で管理され、こちらでは種別や請求設定を自動判定できません。</small></p>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let map=null,started=false,failed=false,ready=false,timer=0,dragStart=null,touchId=null,touchCount=0,dragFrames=0,layerSeen=new Set(),zoomSeen=new Set(),mapCount=0;
+const pass=new Set();
+function mark(id){
+ if(failed)return;
+ pass.add(id);$(id).textContent='合格';$(id).dataset.state='pass';
+ if(pass.size===4){$('status').textContent='専用テスト：すべて合格。Navi＋本体の確認は別途必要です。'}
+}
+function status(message,state=''){ $('status').textContent=message;$('status').dataset.state=state }
+function controls(enabled){for(const id of ['road','sat','minus','plus'])$(id).disabled=!enabled}
+function fail(message){
+ if(failed)return;failed=true;clearTimeout(timer);controls(false);$('key').value='';dragStart=null;
+ $('mapSection').hidden=true;status(message,'error');$('report').disabled=false;
+ for(const id of ['tile','drag','layers','zoom']){$(id).textContent='未検証';delete $(id).dataset.state}pass.clear();
+ if(map){try{google.maps.event.clearInstanceListeners(map)}catch{}map=null}
+}
+function center(){
+ const c=map?.getCenter();return c?{lat:c.lat(),lng:c.lng()}:null;
+}
+function updateLayer(){
+ if(!ready||failed)return;const type=map.getMapTypeId();
+ if(type==='roadmap'||type==='hybrid')layerSeen.add(type);
+ if(layerSeen.size===2)mark('layers');
+}
+function zoomBy(delta){
+ if(!ready||failed)return;
+ const before=map.getZoom();
+ if(typeof before!=='number')return;
+ const target=Math.max(3,Math.min(20,before+delta));
+ if(target===before)return;
+ const listener=map.addListener('zoom_changed',()=>{
+  if(map.getZoom()===target){listener.remove();zoomSeen.add(delta);if(zoomSeen.size===2)mark('zoom')}
+ });
+ map.setZoom(target);
+}
+$('road').onclick=()=>{if(ready&&!failed){map.setMapTypeId('roadmap');updateLayer()}};
+$('sat').onclick=()=>{if(ready&&!failed){map.setMapTypeId('hybrid');updateLayer()}};
+$('plus').onclick=()=>zoomBy(1);$('minus').onclick=()=>zoomBy(-1);
+// Only a genuine single touch can pass the mobile gesture check; a mouse drag cannot.
+$('map').addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')return;touchCount++;if(touchCount===1)touchId=e.pointerId;else{touchId=null;dragStart=null}},true);
+function endTouch(e){if(e.pointerType!=='touch')return;touchCount=Math.max(0,touchCount-1);if(e.pointerId===touchId){touchId=null;dragStart=null}}
+window.addEventListener('pointerup',endTouch,true);window.addEventListener('pointercancel',endTouch,true);
+window.addEventListener('blur',()=>{touchCount=0;touchId=null;dragStart=null});
+window.gm_authFailure=()=>fail('Google Mapsの認証に失敗しました。デモキーの設定・有効性を確認してください。');
+window.naviMapCheckReady=()=>{
+ if(!started||failed||map)return;
+ try{
+  $('mapSection').hidden=false;
+  map=new google.maps.Map($('map'),{center:{lat:43.06,lng:141.35},zoom:14,mapTypeId:'hybrid',gestureHandling:'greedy',mapTypeControl:false,streetViewControl:false,fullscreenControl:false,zoomControl:false,clickableIcons:true,keyboardShortcuts:true});mapCount++;
+  map.addListener('tilesloaded',()=>{if(ready||failed)return;clearTimeout(timer);ready=true;controls(true);$('report').disabled=false;status('Google Maps接続成功。操作を確認してください。');mark('tile');updateLayer()});
+  map.addListener('maptypeid_changed',updateLayer);
+  map.addListener('dragstart',()=>{dragFrames=0;dragStart=touchCount===1&&touchId!==null?center():null});
+  map.addListener('drag',()=>{
+   if(!dragStart||touchCount!==1||touchId===null)return;
+   const c=center();if(!c)return;
+   if(Math.abs(c.lat-dragStart.lat)+Math.abs(c.lng-dragStart.lng)>.00003&&++dragFrames>=2)mark('drag');
+  });
+  map.addListener('dragend',()=>{dragStart=null;dragFrames=0});
+ }catch{fail('公式地図の初期化に失敗しました。')}
+};
+$('setup').addEventListener('submit',e=>{
+ e.preventDefault();if(started)return;
+ const key=$('key').value.trim();
+ if(!$('confirmed').checked){status('請求先登録のないデモキーであることを確認してください。','error');return}
+ if(!/^AIza[A-Za-z0-9_-]{28,48}$/.test(key)){status('有効な形式のデモキーを入力してください。','error');return}
+ started=true;$('start').disabled=true;$('confirmed').disabled=true;$('key').value='';$('key').disabled=true;
+ status('Google Mapsを読み込んでいます…');
+ const u=new URL('https://maps.googleapis.com/maps/api/js');
+ u.searchParams.set('key',key);u.searchParams.set('callback','naviMapCheckReady');u.searchParams.set('loading','async');u.searchParams.set('v','weekly');u.searchParams.set('language','ja');u.searchParams.set('region','JP');
+ const script=document.createElement('script');script.async=true;script.referrerPolicy='strict-origin-when-cross-origin';script.src=u.href;
+ script.onerror=()=>fail('Google Mapsに接続できませんでした。通信やキー設定を確認してください。');
+ timer=setTimeout(()=>fail('地図の読み込みを確認できませんでした。通信やキー設定を確認してください。'),30000);
+ document.head.append(script);
+});
+$('report').onclick=async()=>{
+ const report=['Navi＋ Google Maps 専用接続テスト', $('status').textContent,...['tile','drag','layers','zoom'].map(id=>$(id).parentElement.textContent.trim()),'地図作成回数: '+mapCount].join('\n');
+ try{await navigator.clipboard.writeText(report);$('report').textContent='結果をコピーしました'}catch{$('report').textContent='コピーできません。画面の結果を確認してください。'}
+};
+</script>
+</body>
+</html>
