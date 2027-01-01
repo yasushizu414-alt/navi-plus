@@ -1,0 +1,190 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const http=require('node:http');
+const old=[{id:'old',name:'既存地点',p:[43.1,141.2],reading:'きそん',region:'札幌市',memo:'保存済み',color:'#ff8800',address:'札幌市',createdAt:1,link:'https://www.google.com/maps?q=43.1,141.2'}], history=[{name:'既存履歴',at:'2025-01-01T00:00:00Z'}];
+const url='https://www.google.com/maps/place/%E6%A0%AA%E5%BC%8F%E4%BC%9A%E7%A4%BE%E3%83%86%E3%82%B9%E3%83%88/@43.333,141.333,17z/data=!3d43.123!4d141.456?address=%E6%9C%AD%E5%B9%8C%E5%B8%82';
+const short='https://maps.app.goo.gl/TestFixture';
+(async()=>{
+ const server=http.createServer((req,res)=>{
+  const path=new URL(req.url,'http://localhost').pathname;
+  if(path==='/main'||path==='/new'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(fs.readFileSync(path==='/main'?'ready/index.html':'ready/location-save-ui.html'))}
+  else {res.statusCode=404;res.end('not found')}
+ }).listen(0,'127.0.0.1');
+ await new Promise(r=>server.once('listening',r));
+ const base='http://127.0.0.1:'+server.address().port;
+ const browser=await chromium.launch({headless:true});
+ try {
+ for (const version of ['main','new']){
+  const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await ctx.route('https://www.google.com/maps?**',r=>r.fulfill({contentType:'text/html',body:'<html><body>Google Maps iframe test fixture</body></html>'}));
+  const page=await ctx.newPage();page.setDefaultTimeout(12000);
+  const unexpected=[];page.on('pageerror',e=>unexpected.push(e.message));
+  await page.goto(base+'/'+version);
+  await page.evaluate(([old,history])=>{localStorage.setItem('lroute-new-v1',JSON.stringify(old));localStorage.setItem('lroute-history-v1',JSON.stringify(history))},[old,history]);
+  await page.reload();
+  const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lroute-new-v1')));
+  assert.deepEqual(await read(),old);
+  await page.locator('[data-tab=map]').evaluate(b=>b.click());
+  const frame=page.locator('#googleMapFrame');
+  assert.equal(new URL(await frame.getAttribute('src')).hostname,'www.google.com');
+  assert.equal(new URL(await frame.getAttribute('src')).searchParams.get('t'),'k');
+  // Actual mobile touch input, not a direct call to the pan function.
+  const surface=page.locator('#mapPanSurface');
+  assert.equal(await page.locator('#map').getAttribute('data-pan'),'single');
+  await surface.scrollIntoViewIfNeeded();
+  const box=await surface.boundingBox();
+  assert.ok(box&&box.width>220&&box.height>80);
+  const cdp=await ctx.newCDPSession(page);
+  const before=new URL(await frame.getAttribute('src')).searchParams.get('q').split(',').map(Number);
+  const x=Math.round(box.x+box.width*.4),y=Math.round(box.y+box.height*.5);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+100,y:y+25}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  const after=new URL(await frame.getAttribute('src')).searchParams.get('q').split(',').map(Number);
+  assert.ok(after[1]<before[1]-.005,'single-finger drag should move west');
+  assert.ok(after[0]>before[0],'downward drag should move north');
+  assert.deepEqual(await read(),old);
+  await page.locator('#panToggle').click();assert.equal(await surface.isVisible(),false);
+  await page.locator('#panToggle').click();assert.equal(await surface.isVisible(),true);
+  await cdp.detach();
+  console.log(version+': real mobile touch gesture, native mode toggle and saved data passed');
+
+  if(version==='main')await page.locator('#pinEntry').click();
+  await page.locator('#mapMode').click();
+  assert.equal(new URL(await frame.getAttribute('src')).searchParams.get('t'),'m');
+  await page.locator('#mapMode').click();
+  assert.equal(new URL(await frame.getAttribute('src')).searchParams.get('t'),'k');
+  if(version==='main')await page.locator('#pinEntry').click();
+  await page.locator('#pinLink').fill(url);
+  await page.locator('#pinImport').click();
+  await page.waitForFunction(()=>document.querySelector('#pinStatus').textContent.includes('登録完了'));
+  let entries=await read();assert.equal(entries.length,2);assert.deepEqual(entries[0],old[0]);assert.equal(entries[1].name,'株式会社テスト');assert.deepEqual(entries[1].p,[43.123,141.456]);assert.equal(entries[1].address,'札幌市');assert.equal(entries[1].link,url);assert.equal(new URL(await frame.getAttribute('src')).searchParams.get('q'),'43.123,141.456');
+  assert.match(await page.locator('#queue').textContent(),/株式会社テスト/);
+  await page.locator('#pinLink').fill(url);await page.locator('#pinImport').click();await page.waitForFunction(()=>document.querySelector('#pinStatus').textContent.includes('登録完了'));assert.equal((await read()).length,2);
+  await page.locator('#pinLink').fill(short);await page.locator('#pinImport').click();await page.waitForFunction(()=>document.querySelector('#pinStatus').textContent.includes('未接続'));assert.equal((await read()).length,2);assert.equal(await page.locator('#pinOpen').isVisible(),true);
+  await page.locator('#pinLink').fill('不正な地点 https://evil.example/maps?query=43,141');await page.locator('#pinImport').click();await page.waitForFunction(()=>document.querySelector('#pinStatus').textContent.includes('登録できません'));assert.equal((await read()).length,2);
+  await page.reload();assert.equal((await read()).length,2);assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('lroute-history-v1'))),history);
+  await page.goto(base+'/'+version+'?'+new URLSearchParams({share_text:'共有会社\n〒001-0001 北海道札幌市\n43.2,141.2\n'+short}));
+  await page.waitForFunction(()=>!document.querySelector('#shareRegister').disabled);
+  assert.equal(await page.locator('#name').inputValue(),'共有会社');assert.equal(await page.locator('#coord').inputValue(),'43.2,141.2');
+  await page.locator('#shareRegister').click();assert.equal((await read()).length,3);
+  assert.equal((await read())[2].address,'〒001-0001 北海道札幌市');
+  assert.equal(await page.locator('body').getAttribute('data-view'),'nav');
+  assert.deepEqual(unexpected,[]);
+  // mock the authorized resolver's response, not a live short-link test
+  await ctx.route('**/resolver-config.json',r=>r.fulfill({json:{endpoint:'https://resolver.test/lookup'}}));
+  await ctx.route('https://resolver.test/**',r=>r.fulfill({json:{coordinates:[43.5,141.6],name:'短縮リンク試験会社',address:'北海道札幌市'}}));
+  await page.goto(base+'/'+version);
+  await page.locator('[data-tab=map]').evaluate(b=>b.click());if(version==='main')await page.locator('#pinEntry').click();
+  await page.locator('#pinLink').fill(short);
+  await page.locator('#pinImport').click();await page.waitForFunction(()=>document.querySelector('#pinStatus').textContent.includes('登録完了'));
+  assert.equal((await read())[3].name,'短縮リンク試験会社');assert.deepEqual((await read())[3].p,[43.5,141.6]);
+  assert.deepEqual(unexpected,[]);console.log(version+': PASS (direct pin, exact coordinates, duplicate prevention, missing resolver, non-Google rejection, reload, history preservation, share-text registration, mocked resolver)');
+  // Official Maps integration: stub ONLY the external Maps JS API.
+  await ctx.route('https://maps.googleapis.com/maps/api/js?**',r=>r.fulfill({contentType:'application/javascript',body:`
+     window.nativeMapInstances=[];window.nativePolylines=[];
+     class MockMap{
+       constructor(el,options){this.el=el;this.options=options;this.center=options.center;this.zoom=options.zoom;this.type=options.mapTypeId;this.listeners={};window.nativeMapInstances.push(this);
+         setTimeout(()=>this.fire('tilesloaded'),30);}
+       addListener(n,cb){(this.listeners[n]||=[]).push(cb);return {remove(){}}}
+       fire(n){(this.listeners[n]||[]).forEach(f=>f())}
+       getCenter(){return {lat:()=>this.center.lat,lng:()=>this.center.lng}}
+       setCenter(c){this.center=c;this.fire('idle')}
+       getZoom(){return this.zoom}
+       setZoom(z){this.zoom=z;this.fire('idle')}
+       getMapTypeId(){return this.type}
+       getRenderingType(){return 'VECTOR'}
+       setHeading(h){this.heading=h}
+       setTilt(t){this.tilt=t}
+       setMapTypeId(t){this.type=t;this.fire('maptypeid_changed');this.fire('idle')}
+     }
+     window.google={maps:{Map:MockMap,Marker:class{constructor(o){this.position=o.position}setPosition(p){this.position=p}},Polyline:class{constructor(o){this.options=o;this.map=o.map;window.nativePolylines.push(this)}setMap(m){this.map=m}},OverlayView:class{setMap(m){this.map=m}getProjection(){return {fromContainerPixelToLatLng(){return{lat:()=>43.31111,lng:()=>141.41111}}}}},Point:class{constructor(x,y){this.x=x;this.y=y}},event:{clearInstanceListeners(){}}}};
+     window.naviGoogleNativeReady();
+  `}));
+  const savedBefore=await read(),iframeBefore=await frame.getAttribute('src');
+  await page.locator('#googleApiSetup summary').click();
+  await page.locator('#googleApiKey').fill('AIza'+'a'.repeat(35));
+  await page.locator('#googleApiEnable').click();
+  assert.match(await page.locator('#googleApiStatus').textContent(),/確認してから/);
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances?.length||0),0);
+  await page.locator('#googleApiApproved').check();
+  await page.locator('#googleApiEnable').click();
+  await page.waitForFunction(()=>document.querySelector('#googleApiStatus').textContent.includes('接続済み'));
+  assert.equal(await page.locator('#googleMapNative').isVisible(),true);
+  assert.equal(await frame.isVisible(),false);
+  assert.equal(await surface.isVisible(),false);
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances[0].options.gestureHandling),'greedy');
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances[0].options.renderingType),'VECTOR');
+  assert.equal(await page.locator('#heading').isEnabled(),true);
+  await page.evaluate(()=>showPosition({coords:{latitude:43.06,longitude:141.35,accuracy:5,heading:123,speed:8}}));
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances[0].heading),123);
+  await page.locator('#heading').evaluate(b=>b.click());
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances[0].heading),0);
+  await page.locator('#heading').evaluate(b=>b.click());
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances[0].heading),123);
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances[0].tilt),0);
+  await page.evaluate(()=>{
+    plan=[{name:'テストルート',shape:[[43.1,141.1],[43.2,141.2]],length:2,time:120,steps:[],highway:false,toll:false}];
+    planStart=Date.now();renderPlanSummary();
+  });
+  assert.equal(await page.evaluate(()=>window.nativePolylines.filter(x=>x.map).length),1);
+  assert.deepEqual(await page.evaluate(()=>window.nativePolylines.at(-1).options.path),[{lat:43.1,lng:141.1},{lat:43.2,lng:141.2}]);
+  await page.evaluate(()=>invalidate());
+  assert.equal(await page.evaluate(()=>window.nativePolylines.filter(x=>x.map).length),0);
+  const nativeHost=page.locator('#googleMapNative');
+  await nativeHost.scrollIntoViewIfNeeded();
+  const nativeBox=await nativeHost.boundingBox();const session=await ctx.newCDPSession(page);
+  const px=Math.round(nativeBox.x+nativeBox.width*.4),py=Math.round(nativeBox.y+nativeBox.height*.4);
+  await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:px,y:py}]});
+  await page.waitForFunction(()=>document.querySelector('#coord').value==='43.3111100,141.4111100');
+  await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await session.detach();
+  assert.deepEqual(await read(),savedBefore,'long press must not save until user confirms');
+  console.log(version+': heading-up, route overlay, long-press coordinate selection without automatic registration PASS');
+
+  await page.locator('#mapPanZoomIn').click();
+  await page.locator('#mapMode').evaluate(b=>b.click());
+  await page.evaluate(()=>{const m=window.nativeMapInstances[0];m.fire('dragstart');m.setCenter({lat:43.7,lng:141.7})});
+  assert.match(await page.locator('#googleMapOpen').getAttribute('href'),/43.7%2C141.7/);
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances.length),1);
+  assert.equal(await frame.getAttribute('src'),iframeBefore);
+  assert.deepEqual(await read(),savedBefore);
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('lroute-history-v1'))),history);
+  assert.deepEqual(unexpected,[]);
+  console.log(version+': mocked official Maps greedy gestures, one instance reused and preserved data PASS');
+  await page.evaluate(()=>{const today=new Date().toISOString().slice(0,10);localStorage.setItem('navi-google-map-loads-v1',JSON.stringify({month:today.slice(0,7),days:{[today]:90}}))});
+  await page.reload();
+  await page.locator('[data-tab=map]').evaluate(b=>b.click());
+  await page.waitForFunction(()=>document.querySelector('#googleApiStatus').textContent.includes('上限に達しました'));
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances?.length||0),0);
+  assert.equal(await frame.isVisible(),true);
+  assert.deepEqual(await read(),savedBefore);
+  assert.deepEqual(unexpected,[]);
+  console.log(version+': local daily cap blocks map load before any official API call PASS');
+  await page.evaluate(()=>{const today=new Date().toISOString().slice(0,10);localStorage.setItem('navi-google-map-loads-v1',JSON.stringify({month:today.slice(0,7),days:{previous:3000}}))});
+  await page.reload();
+  await page.locator('[data-tab=map]').evaluate(b=>b.click());
+  await page.waitForFunction(()=>document.querySelector('#googleApiStatus').textContent.includes('上限に達しました'));
+  assert.equal(await page.evaluate(()=>window.nativeMapInstances?.length||0),0);
+  assert.equal(await frame.isVisible(),true);
+  await page.evaluate(()=>localStorage.removeItem('navi-google-map-loads-v1'));
+  await page.reload();
+  await page.locator('[data-tab=map]').evaluate(b=>b.click());
+  await page.waitForFunction(()=>document.querySelector('#googleApiStatus').textContent.includes('接続済み'));
+  await page.evaluate(()=>window.gm_authFailure());
+  assert.equal(await frame.isVisible(),true);
+  assert.equal(await page.locator('#googleMapNative').isVisible(),false);
+  assert.equal(await page.locator('#mapPanSurface').isVisible(),true);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('navi-google-map-api-key-v1')),null);
+  assert.deepEqual(await read(),savedBefore);
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('lroute-history-v1'))),history);
+  assert.deepEqual(unexpected,[]);
+  console.log(version+': monthly cap and authentication failure safely return to original map, data intact PASS');
+  await ctx.close();
+ }
+ }finally{await browser.close();server.close()}
+})().catch(e=>{console.error(e);process.exit(1)})
+
+
+
