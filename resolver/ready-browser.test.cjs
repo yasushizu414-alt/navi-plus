@@ -226,10 +226,37 @@ const short='https://maps.app.goo.gl/TestFixture';
   await ctx.route('https://valhalla1.openstreetmap.de/route?**',r=>r.fulfill({json:{trip:{incidents:[{road_closed:true}],legs:[{}]}}}));
   await assert.rejects(page.evaluate(()=>routeCandidate([43,141],[43.1,141.1],null,true)),/通行止め情報のある経路は使用できません/);
   assert.deepEqual(unexpected,[]);console.log(version+': named signal lookup, ambiguous name rejection, local static tiles, boundary, cache, unavailable tile, live-traffic layer toggle and closure flag PASS');
+
+  // Traffic information is optional; no outbound call before consent.
+  let closureCalls=0,apiMode='near';
+  const key='FixtureTomTomFreeKey1234567890';
+  const near={type:'Feature',properties:{id:'near',iconCategory:'roadClosed',timeValidity:'present',startTime:null,endTime:null,roadNumbers:['E試験'],from:'試験入口',to:'試験出口'},geometry:{type:'LineString',coordinates:[[141.350123,43.0601],[141.350123,43.061234]]}};
+  const far={...near,properties:{...near.properties,id:'far',roadNumbers:['無関係道路'],from:'離れた入口'},geometry:{type:'LineString',coordinates:[[141.5,43.3],[141.5,43.4]]}};
+  await ctx.route('https://api.tomtom.com/maps/orbis/traffic/incidents/details?**',async r=>{
+   const headers={'access-control-allow-origin':'*','access-control-allow-headers':'tomtom-api-key,attributes','access-control-allow-methods':'GET,OPTIONS'};
+   if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers});
+   closureCalls++;const u=new URL(r.request().url());assert.equal(u.searchParams.get('iconCategories'),'roadClosed');assert.equal(u.searchParams.get('timeValidity'),'present');assert.equal(u.searchParams.has('key'),false);assert.equal(r.request().headers()['tomtom-api-key'],key);assert.match(u.searchParams.get('bbox'),/^-?\d+\.\d{2},-?\d+\.\d{2},-?\d+\.\d{2},-?\d+\.\d{2}$/);
+   if(apiMode==='error')return r.fulfill({status:503,headers,body:'unavailable'});
+   if(apiMode==='limit')return r.fulfill({status:429,headers,body:'limit'});
+   return r.fulfill({headers,json:{incidents:apiMode==='near'?[near,far]:[]}});
+  });
+  await page.evaluate(()=>checkClosures(plan));assert.equal(closureCalls,0);assert.match(await page.locator('#steps').textContent(),/最新通行止め未確認/);
+  const savedTrafficBefore=await read();await page.evaluate(()=>{document.querySelector('[data-tab=nav]').click();document.querySelector('#closureSetup').open=true});
+  await page.locator('#closureApiKey').fill(key);await page.locator('#closureEnable').click();assert.equal(closureCalls,0);
+  await page.locator('#closureApproved').check();await page.locator('#closureEnable').click();
+  await page.waitForFunction(()=>document.querySelector('#steps').textContent.includes('区間付近に通行止め報告'));
+  assert.equal(closureCalls,2);assert.match(await page.locator('#steps').textContent(),/E試験/);assert.doesNotMatch(await page.locator('#steps').textContent(),/無関係道路/);assert.match(await page.locator('#steps').textContent(),/方向は要確認/);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('navi-tomtom-freemium-key-v1')),key);
+  apiMode='empty';await page.evaluate(()=>checkClosures(plan));assert.equal(closureCalls,3);assert.match(await page.locator('#steps').textContent(),/報告なし（取得時点・通行可の保証なし）/);
+  apiMode='error';await page.evaluate(()=>checkClosures(plan));assert.equal(closureCalls,4);assert.match(await page.locator('#steps').textContent(),/未確認/);assert.doesNotMatch(await page.locator('#steps').textContent(),/報告なし/);
+  apiMode='limit';await page.evaluate(()=>checkClosures(plan));assert.equal(closureCalls,5);await page.evaluate(()=>checkClosures(plan));assert.equal(closureCalls,5);
+  await page.locator('#closureDisable').click();assert.equal(await page.evaluate(()=>localStorage.getItem('navi-tomtom-freemium-key-v1')),null);assert.match(await page.locator('#steps').textContent(),/最新通行止め未確認/);
+  assert.deepEqual(await read(),savedTrafficBefore);assert.deepEqual(unexpected,[]);console.log(version+': optional closure API consent, rounded area, proximity, no false clearance, limit stop and saved data PASS');
   await ctx.close();
  }
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exit(1)})
+
 
 
 
