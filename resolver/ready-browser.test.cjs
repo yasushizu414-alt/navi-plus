@@ -181,6 +181,34 @@ const short='https://maps.app.goo.gl/TestFixture';
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('lroute-history-v1'))),history);
   assert.deepEqual(unexpected,[]);
   console.log(version+': monthly cap and authentication failure safely return to original map, data intact PASS');
+  // Requested specification regressions. Run only after all existing assertions.
+  await page.evaluate(()=>{places=[{id:'one',name:'北工事',p:[43,141],region:'札幌市',reading:'きた',category:'現場',color:'#aa0000',memo:'旧メモ'},{id:'two',name:'ABC商事',p:[43.1,141.1],region:'帯広市',category:'取引先',color:'#00aa00'},{id:'three',name:'無分類',p:[43.2,141.2]}];save();queue=[];render();document.querySelector('[data-tab=places]').click();document.querySelector('#placeFilters').open=true});
+  assert.equal(await page.locator('#placeCount').textContent(),'3 / 3 件');
+  await page.locator('#categoryFilter').selectOption('現場');
+  assert.equal(await page.locator('#placeCount').textContent(),'1 / 3 件');
+  assert.match(await page.locator('#places').textContent(),/北工事/);
+  await page.locator('#categoryFilter').selectOption('');
+  await page.locator('#regionFilter').selectOption('帯広市');
+  assert.match(await page.locator('#places').textContent(),/ABC商事/);
+  await page.locator('#regionFilter').selectOption('');
+  for(const [tab,name] of [['か','北工事'],['ABC','ABC商事'],['その他','無分類']]){await page.locator('#kanaTabs').getByRole('button',{name:tab,exact:true}).click();assert.equal(await page.locator('#placeCount').textContent(),'1 / 3 件');assert.match(await page.locator('#places').textContent(),new RegExp(name))}
+  await page.locator('#kanaTabs').getByRole('button',{name:'すべて'}).click();
+  await page.locator('#places>div').filter({hasText:'北工事'}).getByRole('button',{name:'編集'}).click();
+  await page.locator('#editMemo').fill('更新メモ');await page.locator('#editCategory').selectOption('協力会社');await page.locator('#editAddress').fill('札幌市の試験住所');
+  await page.locator('#editPlaceForm').getByRole('button',{name:'保存',exact:true}).click();
+  let edited=(await read()).find(x=>x.id==='one');assert.equal(edited.memo,'更新メモ');assert.equal(edited.category,'協力会社');assert.equal(edited.address,'札幌市の試験住所');assert.equal(edited.reading,'きた');assert.equal(edited.color,'#aa0000');
+  await page.locator('#places>div').filter({hasText:'北工事'}).getByRole('button',{name:'編集'}).click();await page.locator('#editName').fill('取消テスト');await page.locator('#editCancel').click();assert.equal((await read()).find(x=>x.id==='one').name,'北工事');
+  await page.evaluate(()=>{document.querySelector('[data-tab=map]').click();if(document.querySelector('#mapMore'))document.querySelector('#mapMore').open=true;document.querySelector('#placeFields').open=true});
+  await page.locator('#name').fill('新登録');await page.locator('#coord').fill('43.5,141.5');await page.locator('#placeReading').fill('しんとうろく');await page.locator('#placeCategory').selectOption('資材置場');await page.locator('#placeRegion').fill('北広島市');await page.locator('#placeMemo').fill('メモ');await page.locator('#add').click();
+  const added=(await read()).find(p=>p.name==='新登録');assert.equal(added.category,'資材置場');assert.equal(added.reading,'しんとうろく');assert.equal(added.region,'北広島市');assert.equal(added.memo,'メモ');
+  let data=await page.evaluate(()=>backupData());assert.equal(data.version,2);assert.ok(data.savedPlaces.some(x=>x.name==='新登録'));assert.deepEqual(data.history,history);
+  await page.locator('#file').setInputFiles({name:'restore.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({version:2,savedPlaces:[],history:[{name:'復元履歴',at:'2026-12-31T00:00:00Z'}]}))});
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('lroute-history-v1')).some(x=>x.name==='復元履歴'));assert.ok((await page.evaluate(()=>JSON.parse(localStorage.getItem('lroute-history-v1')))).some(x=>x.name==='既存履歴'));
+  const sim=await page.evaluate(async()=>{const oldRoute=route,oldTimeout=window.setTimeout;route=async(a,b,allow,departure)=>({shape:[[a[0],a[1]],[b[0],b[1]]],steps:[],length:1,time:60,highway:allow,toll:false,departure});window.setTimeout=(f,ms,...args)=>oldTimeout(f,ms===1100?0:ms,...args);try{const pts=Array.from({length:7},(_,i)=>({id:'test'+i,name:'試験'+i,p:[43+i*.01,141+i*.01]}));const result=await approximateOrder([42.99,140.99],pts,revision,false);return {order:result.order,departures:result.result.map(x=>x.departure)}}finally{route=oldRoute;window.setTimeout=oldTimeout}});
+  assert.equal(new Set(sim.order).size,7);assert.equal(sim.departures[0],false);assert.ok(sim.departures.slice(1).every(Boolean));
+  await page.evaluate(()=>{plan=[{name:'仮の経路',length:10,time:600,shape:[[43,141],[43,141.1]],steps:[{instruction:'左折',street_names:['試験道路']}],highway:true,toll:false}];planStart=Date.now();renderPlanSummary();showRemaining({coords:{latitude:43,longitude:141.05,accuracy:5}})});
+  assert.equal(await page.locator('#trafficWarning').getAttribute('hidden'),null);assert.match(await page.locator('#steps').textContent(),/試験道路/);assert.match(await page.locator('#remainingSummary').textContent(),/5\.0 km/);
+  assert.deepEqual(unexpected,[]);console.log(version+': category, region, kana, edit/cancel, registration metadata, history backup, 7-stop approximate order, highway warning and remaining summary PASS');
   await ctx.close();
  }
  }finally{await browser.close();server.close()}
