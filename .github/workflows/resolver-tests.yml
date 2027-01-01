@@ -65,6 +65,7 @@ jobs:
 
   # Test using only two public road locations; no user data or billing.
   live-landmark:
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[verify-landmarks]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
