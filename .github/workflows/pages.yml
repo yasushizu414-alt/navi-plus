@@ -27,6 +27,8 @@ jobs:
           if [ -f resolver-config.json ]; then cp resolver-config.json public/; fi
           mkdir -p public/ready
           cp ready/index.html ready/location-save-ui.html manifest.webmanifest icon.svg sw.js public/ready/
+          test -s ready/junction-data/manifest.json
+          cp -r ready/junction-data public/ready/
           if [ -f resolver-config.json ]; then cp resolver-config.json public/ready/; fi
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -64,7 +66,11 @@ jobs:
             curl --fail --silent --show-error --location --retry 4 --retry-delay 5 --max-time 30 "${PAGE_URL%/}/ready/$file?verify=${GITHUB_RUN_ID}" -o "/tmp/ready-$file"
             cmp "public/ready/$file" "/tmp/ready-$file"
           done
-          echo "Both final candidate pages match deployed source; original app unchanged"
+          for file in manifest.json 43_141.json 35_139.json README.txt; do
+            curl --fail --silent --show-error --location --retry 4 --retry-delay 5 --max-time 30 "${PAGE_URL%/}/ready/junction-data/$file?verify=${GITHUB_RUN_ID}" -o "/tmp/junction-$file"
+            cmp "public/ready/junction-data/$file" "/tmp/junction-$file"
+          done
+          echo "Both final candidate pages and sampled public junction files match deployed source; original app unchanged"
   app-test:
     runs-on: ubuntu-latest
     strategy:

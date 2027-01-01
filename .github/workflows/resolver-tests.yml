@@ -23,6 +23,9 @@ jobs:
         run: node resolver/ready-browser.test.cjs
       - name: Verify final candidate route logic and preserved data
         run: NAVI_TEST_READY=yes node resolver/route.test.cjs
+      - name: Verify committed public Japan named junction database
+        if: ${{ hashFiles('ready/junction-data/manifest.json') != '' }}
+        run: node resolver/landmark-live.test.cjs
       - name: Validate live native map verification script
         run: node --check resolver/ready-google-maps-live.test.cjs
 
@@ -62,19 +65,6 @@ jobs:
 
       - name: Verify live road-side and highway exclusion
         run: node resolver/route-live.test.cjs
-
-  # Test using only two public road locations; no user data or billing.
-  live-landmark:
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[verify-landmarks]') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Verify public intersection names, CORS and live traffic availability
-        run: node resolver/landmark-live.test.cjs
 
   # Explicitly enabled only for a confirmed no-billing Google Maps Demo Key.
   live-native-map:
