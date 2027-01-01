@@ -63,6 +63,18 @@ jobs:
       - name: Verify live road-side and highway exclusion
         run: node resolver/route-live.test.cjs
 
+  # Test using only two public road locations; no user data or billing.
+  live-landmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify public intersection names, CORS and live traffic availability
+        run: node resolver/landmark-live.test.cjs
+
   # Explicitly enabled only for a confirmed no-billing Google Maps Demo Key.
   live-native-map:
     if: ${{ github.event_name == 'workflow_dispatch' && vars.NAVI_MAPS_DEMO_NO_BILLING == 'yes' }}
