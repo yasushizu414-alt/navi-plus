@@ -19,6 +19,12 @@ jobs:
       - run: node resolver/route.test.cjs
       - name: Verify isolated no-billing map connection diagnostic with simulated API
         run: node map-check.test.cjs
+      - name: Verify both final candidate layouts with simulated official Maps and mobile touch
+        run: node resolver/ready-browser.test.cjs
+      - name: Verify final candidate route logic and preserved data
+        run: NAVI_TEST_READY=yes node resolver/route.test.cjs
+      - name: Validate live native map verification script
+        run: node --check resolver/ready-google-maps-live.test.cjs
 
   live-pin:
     runs-on: ubuntu-latest
@@ -56,3 +62,26 @@ jobs:
 
       - name: Verify live road-side and highway exclusion
         run: node resolver/route-live.test.cjs
+
+  # Explicitly enabled only for a confirmed no-billing Google Maps Demo Key.
+  live-native-map:
+    if: ${{ github.event_name == 'workflow_dispatch' && vars.NAVI_MAPS_DEMO_NO_BILLING == 'yes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - name: Actual Google Maps candidate check using no-billing Demo Key
+        env:
+          NAVI_MAPS_DEMO_NO_BILLING: 'yes'
+          NAVI_MAPS_DEMO_KEY: ${{ secrets.NAVI_MAPS_DEMO_KEY }}
+        run: |
+          if [ -z "$NAVI_MAPS_DEMO_KEY" ]; then
+            echo 'No confirmed no-billing Demo Key configured; real map not tested.'
+            exit 1
+          fi
+          node resolver/ready-google-maps-live.test.cjs
