@@ -21,6 +21,8 @@ jobs:
         run: node map-check.test.cjs
       - name: Verify both final candidate layouts with simulated official Maps and mobile touch
         run: node resolver/ready-browser.test.cjs
+      - name: Test optional traffic incident matching and no-billing safeguards
+        run: node resolver/closure-unit.test.cjs
       - name: Verify final candidate route logic and preserved data
         run: NAVI_TEST_READY=yes node resolver/route.test.cjs
       - name: Verify committed public Japan named junction database
@@ -88,3 +90,30 @@ jobs:
             exit 1
           fi
           node resolver/ready-google-maps-live.test.cjs
+
+
+  traffic-preflight:
+    if: ${{ contains(github.event.head_commit.message, '[verify-closure-cors]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check public TomTom CORS preflight without authentication or user data
+        run: |
+          set -eu
+          curl --silent --show-error --max-time 20 -X OPTIONS \
+            -H 'Origin: https://yasushizu414-alt.github.io' \
+            -H 'Access-Control-Request-Method: GET' \
+            -H 'Access-Control-Request-Headers: attributes,tomtom-api-key' \
+            -D /tmp/traffic-headers -o /dev/null \
+            'https://api.tomtom.com/maps/orbis/traffic/incidents/details?apiVersion=2&bbox=140.99,42.99,141.51,43.51&timeValidity=present&iconCategories=roadClosed'
+          python - <<'PYTHON'
+          import re
+          s=open('/tmp/traffic-headers').read().lower()
+          print(s)
+          assert re.search(r'^http/[^ ]+ 20[04]',s,re.M), 'CORS preflight rejected'
+          origin=re.search(r'^access-control-allow-origin:\s*([^\r\n]+)',s,re.M)
+          headers=re.search(r'^access-control-allow-headers:\s*([^\r\n]+)',s,re.M)
+          assert origin and origin.group(1).strip() in ('*','https://yasushizu414-alt.github.io'), 'origin not authorized'
+          assert headers and ('*' in headers.group(1) or all(k in headers.group(1) for k in ('tomtom-api-key','attributes'))), 'API headers not authorized'
+          print('Public CORS preflight PASS; real authenticated API response not tested')
+          PYTHON
