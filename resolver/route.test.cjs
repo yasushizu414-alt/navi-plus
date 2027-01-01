@@ -21,7 +21,7 @@ function response(req){
 (async()=>{
  const server=http.createServer((req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
-  if(path==='/main'||path==='/new'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(fs.readFileSync(path==='/main'?'index.html':'location-save-ui.html'))}
+  if(path==='/main'||path==='/new'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(fs.readFileSync((process.env.NAVI_TEST_READY==='yes'?'ready/':'')+(path==='/main'?'index.html':'location-save-ui.html')))}
   else{res.statusCode=404;res.end('not found')}
  }).listen(0,'127.0.0.1');
  await new Promise(r=>server.once('listening',r));
