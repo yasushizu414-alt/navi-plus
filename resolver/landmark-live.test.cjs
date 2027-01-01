@@ -1,8 +1,32 @@
 const assert=require('node:assert/strict');
-(async()=>{
- const endpoint='https://overpass.private.coffee/api/interpreter';
- const cells=['43.061,141.350','43.062,141.354'];
- const query='[out:json][timeout:12][maxsize:16777216];('+cells.map(x=>['["highway"="traffic_signals"]["name"]','["highway"="traffic_signals"]["name:ja"]','["junction"="yes"]["name"]','["junction"="yes"]["name:ja"]'].map(tag=>'node'+tag+'(around:120,'+x+');').join('')).join('')+');out body qt;';
- try{const r=await fetch(endpoint,{method:'POST',headers:{Origin:'https://yasushizu414-alt.github.io','User-Agent':'NaviPlus/1.0 public connection test (+https://yasushizu414-alt.github.io/navi-plus/ready/)'},body:new URLSearchParams({data:query}),signal:AbortSignal.timeout(20000)});console.log('Overpass HTTP',r.status,'CORS',r.headers.get('access-control-allow-origin'));assert.ok(r.ok,'public API unavailable');assert.ok(['*','https://yasushizu414-alt.github.io'].includes(r.headers.get('access-control-allow-origin')),'browser CORS unavailable');const j=await r.json();assert.ok(Array.isArray(j.elements)&&!j.remark,'incomplete data');const names=j.elements.filter(e=>e.type==='node'&&(e.tags?.highway==='traffic_signals'||e.tags?.junction==='yes')).map(e=>e.tags['name:ja']||e.tags.name).filter(Boolean);console.log('Public intersection names',JSON.stringify([...new Set(names)]));assert.ok(names.length,'no named nodes in public test cells');console.log('LIVE NAMED INTERSECTIONS PASS')}catch(e){console.error('LIVE NAMED INTERSECTIONS NOT VERIFIED:',e.message);process.exitCode=1}
- try{const u=new URL('https://valhalla1.openstreetmap.de/status');u.searchParams.set('json',JSON.stringify({verbose:true}));const r=await fetch(u,{signal:AbortSignal.timeout(10000)});const j=await r.json();console.log('Valhalla traffic availability: HTTP',r.status,'has_live_traffic',typeof j.has_live_traffic==='boolean'?j.has_live_traffic:'unknown');}catch(e){console.log('Valhalla live traffic not verified:',e.message)}
-})()
+const fs=require('node:fs');
+const path=require('node:path');
+const dir=path.resolve('ready/junction-data');
+const manifest=JSON.parse(fs.readFileSync(path.join(dir,'manifest.json'),'utf8'));
+assert.equal(manifest.format,1);
+assert.equal(manifest.license,'ODbL-1.0');
+assert.ok(Number.isFinite(Date.parse(manifest.snapshot)));
+assert.ok(manifest.count>=1000);
+assert.ok(Object.keys(manifest.tiles).length>=30);
+let total=0;
+for(const [key,count] of Object.entries(manifest.tiles)){
+  assert.match(key,/^\d+_\d+$/);
+  const rows=JSON.parse(fs.readFileSync(path.join(dir,key+'.json'),'utf8'));
+  assert.equal(rows.length,count,key);
+  total+=count;
+  for(const row of rows){
+    assert.equal(row.length,4);
+    const [lat,lon,name,kind]=row;
+    assert.ok(Number.isFinite(lat)&&Number.isFinite(lon));
+    assert.equal(Math.floor(lat)+'_'+Math.floor(lon),key);
+    assert.ok(typeof name==='string'&&name.trim()&&name.length<=120);
+    assert.ok(['交差点','信号'].includes(kind));
+  }
+}
+assert.equal(total,manifest.count);
+for(const key of ['43_141','35_139','34_135','33_130','26_127']){
+  assert.ok(manifest.tiles[key]>0,key);
+  console.log(key,manifest.tiles[key],'named nodes; examples:',JSON.parse(fs.readFileSync(path.join(dir,key+'.json'),'utf8')).slice(0,3).map(row=>row[2]).join(' / '));
+}
+assert.match(fs.readFileSync(path.join(dir,'README.txt'),'utf8'),/OpenStreetMap contributors/);
+console.log('Actual committed Japan snapshot verified:',manifest.snapshot,total,'named road nodes',Object.keys(manifest.tiles).length,'tiles');
