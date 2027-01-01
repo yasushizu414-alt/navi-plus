@@ -53,7 +53,20 @@ if(process.env.NAVI_MAPS_DEMO_NO_BILLING!=='yes'||!key){
     await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     await cdp.detach();
     assert.equal(await page.evaluate(()=>nativeGoogleMap===window.__testedMap),true);
-    console.log(version+': LIVE Google Maps actual one-finger continuous drag PASS');
+    const initialType=await page.evaluate(()=>nativeGoogleMap.getMapTypeId());
+    assert.equal(initialType,'hybrid','default satellite layer');
+    await page.locator('#mapModeTop').click();
+    await page.waitForFunction(()=>nativeGoogleMap.getMapTypeId()==='roadmap');
+    await page.locator('#mapModeTop').click();
+    await page.waitForFunction(()=>nativeGoogleMap.getMapTypeId()==='hybrid');
+    const initialZoom=await page.evaluate(()=>nativeGoogleMap.getZoom());
+    await page.locator('#mapPanZoomIn').click();
+    await page.waitForFunction(z=>nativeGoogleMap.getZoom()===z+1,initialZoom);
+    assert.equal(await page.evaluate(()=>nativeGoogleMap===window.__testedMap),true);
+    assert.equal(await page.locator('#googleMapFrame').isVisible(),false);
+    const loads=await page.evaluate(()=>Object.values(JSON.parse(localStorage.getItem('navi-google-map-loads-v1')).days).reduce((a,b)=>a+b,0));
+    assert.equal(loads,1,'panning, layer changes and zoom must not construct another billable map instance');
+    console.log(version+': LIVE Google Maps continuous one-finger drag, satellite/roadmap, zoom, and single instance PASS');
    }finally{await ctx.close()}
   }
  }finally{await browser.close();server.close()}
